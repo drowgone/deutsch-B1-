@@ -270,6 +270,7 @@ class LibraryLink private constructor(private val context: Context) {
     }
 
     fun status() = JSONObject().put("wifi",wifi()).put("paired",File(files,"pair.json").exists())
+        .put("deviceName", runCatching { android.provider.Settings.Global.getString(context.contentResolver, "device_name") }.getOrNull()?.trim()?.take(80)?.takeIf { it.isNotEmpty() } ?: android.os.Build.MODEL)
         .put("profiles",pending.size).put("clips",drafts.size).put("error",error).toString()
 
     private fun relay(socket: Socket) {

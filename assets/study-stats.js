@@ -8,6 +8,7 @@ const studyStats = (() => {
   };
   const phoneId=window.androidBase ? (localStorage.phoneStudyId ||= crypto.randomUUID()) : '';
   const phoneTabs={practice:'Kartalar',movie:'Media',dashboard:'Dashboard'};
+  const phoneName=phoneId ? JSON.parse(prompt('deutsch-android','{"action":"library"}') || '{}').deviceName : '';
   const idleMs = 60_000;
   let started = false, lastInput = -Infinity, lastTick = 0, eligibleUntil = 0, section = "", dirty = false;
   let savedAt = 0, selectedDay = "", selectedMonth = "";
@@ -41,14 +42,16 @@ const studyStats = (() => {
         const day = new Date(from);
         const key = getLocalTodayStr(day);
         const until = Math.min(day.setHours(24,0,0,0),end);
-        entry(key,section).ms += until - from;
+        const row=entry(key,section);
+        if(phoneName)row.deviceName=phoneName;
+        row.ms += until - from;
         from = until;
         dirty = true;
       }
     }
     lastTick = now;
     const next = phoneId ? "phone:"+state.activeTab+":"+phoneId : origin();
-    section = document.getElementById("focus-rest")?.open || next === "dashboard" ? "" : next;
+    section = document.getElementById("focus-rest")?.open ? "" : next;
     eligibleUntil = document.visibilityState === "visible" && document.hasFocus()
       ? mediaPlaying() ? now + 2500 : lastInput + idleMs : 0;
   }
@@ -61,6 +64,18 @@ const studyStats = (() => {
   function start() {
     if (started) return;
     started = true;
+    if(phoneName){
+      let renamed=false;
+      for(const day of Object.values(state.studyStats || {})){
+        for(const [key,row] of Object.entries(day)){
+          if(key.startsWith('phone:') && key.endsWith(':'+phoneId) && row.deviceName!==phoneName){
+            row.deviceName=phoneName;
+            renamed=true;
+          }
+        }
+      }
+      if(renamed)writeState();
+    }
     lastTick = Date.now(); tick(lastTick);
     for (const name of ["pointerdown","keydown","wheel","touchmove","click","input"]) {
       document.addEventListener(name, event => {
@@ -95,12 +110,7 @@ const studyStats = (() => {
     saveState();
   }
   function reportRows(date) {
-    return Object.entries(state.studyStats?.[date] || {}).flatMap(([key,row]) => {
-      if (key === "pomodoroCycles") return [];
-      if (key !== "dashboard") return [[key,row]];
-      // Older profiles include home-screen time. Keep any recorded outcomes.
-      return row?.correct || row?.wrong || row?.done ? [[key,{...row,ms:0}]] : [];
-    });
+    return Object.entries(state.studyStats?.[date] || {}).filter(([key])=>key!=="pomodoroCycles");
   }
   function totals(date) {
     return reportRows(date).reduce((total,[,row])=>{
@@ -274,12 +284,13 @@ const studyStats = (() => {
   function detail(date) {
     const monthly = ui.studyCalendarScope === "month";
     const weekly=ui.studyCalendarScope==="week", dates=periodDates(date);
-    const sections = new Map();
+    const sections = new Map(), names = new Map();
     for (const day of dates) {
       for (const [key,row] of reportRows(day)) {
         const section = sections.get(key) || {ms:0,correct:0,wrong:0,done:0};
         for (const prop of Object.keys(section)) section[prop] += Number(row?.[prop]) || 0;
         sections.set(key,section);
+        if(key.startsWith('phone:') && row.deviceName)names.set(key.split(':')[2],row.deviceName);
       }
     }
     const total = dates.map(totals).reduce((sum,day)=>{
@@ -290,8 +301,9 @@ const studyStats = (() => {
     let phoneTotal=0;
     for(const [key,row] of sections){
       if(!key.startsWith('phone:'))continue;
-      const tab=key.split(':')[1];
-      phoneTimes.set(tab,(phoneTimes.get(tab)||0)+row.ms);
+      const [,tab,id]=key.split(':');
+      const page=labels[tab] || phoneTabs[tab] || (tab==='practice'?'Kartalar':'Boshqa sahifa');
+      phoneTimes.set(key,{label:(names.get(id)||'Android telefon')+' · '+page,ms:row.ms});
       phoneTotal+=row.ms;
       sections.delete(key);
     }
@@ -314,7 +326,7 @@ const studyStats = (() => {
       </dl>
       <details class="phone-study" ${document.querySelector('.phone-study')?.open ? 'open' : ''}>
         <summary>Telefon ilovasi <b>${duration(phoneTotal)}</b></summary>
-        ${Object.entries(phoneTabs).map(([id,label])=>`<div>${label}<b>${duration(phoneTimes.get(id)||0)}</b></div>`).join('')}
+        ${[...phoneTimes.values()].sort((a,b)=>b.ms-a.ms).map(row=>`<div style="display:flex;justify-content:space-between;gap:.6rem"><span style="overflow-wrap:anywhere">${esc(row.label)}</span><b style="white-space:nowrap">${duration(row.ms)}</b></div>`).join('')||'<div>Bu davrda telefon faolligi yo‘q.</div>'}
       </details>
       ${hasData ? `<div id="study-breakdown" class="study-breakdown" role="region"
         aria-label="Bo‘limlar bo‘yicha statistika" tabindex="0" data-study-scroll>
