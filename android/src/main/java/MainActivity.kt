@@ -1,5 +1,8 @@
 package uz.deutschb1.mobile
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.Activity
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
@@ -104,6 +107,27 @@ class MainActivity : Activity() {
                 if (url != origin || message != "deutsch-android") return false
                 val data = JSONObject(value)
                 when (data.optString("action")) {
+                    "notice-status" -> {
+                        result.confirm(noticesAllowed().toString())
+                        return true
+                    }
+                    "notice-request" -> web.post {
+                        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 8)
+                        else noticeResult()
+                    }
+                    "notice" -> {
+                        if (noticesAllowed()) {
+                            val manager = getSystemService(NotificationManager::class.java)
+                            manager.createNotificationChannel(NotificationChannel("focus", "Dars taymeri", NotificationManager.IMPORTANCE_HIGH))
+                            val open = PendingIntent.getActivity(this@MainActivity, 0,
+                                Intent(this@MainActivity, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+                            manager.notify(8, Notification.Builder(this@MainActivity, "focus")
+                                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                                .setContentTitle(data.optString("title")).setContentText(data.optString("body"))
+                                .setContentIntent(open).setAutoCancel(true).build())
+                        }
+                    }
                     "library" -> {
                         val status = JSONObject(link.status())
                         result.confirm(status.toString())
@@ -194,6 +218,26 @@ class MainActivity : Activity() {
         window.navigationBarColor = surface
         if (fullscreen == null && !immersive) window.decorView.systemUiVisibility = if (dark) 0 else
             View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+    }
+
+    private fun noticesAllowed(): Boolean {
+        val manager = getSystemService(NotificationManager::class.java)
+        return manager.areNotificationsEnabled() &&
+            manager.getNotificationChannel("focus")?.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    private fun noticeResult() {
+        web.evaluateJavascript("window.androidNotice?.result(${noticesAllowed()})", null)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 8) noticeResult()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        web.evaluateJavascript("if(window.androidNotice) { androidNotice.allowed=${noticesAllowed()}; if(document.querySelector('[data-motion-view]')) syncFocusTimer(); }", null)
     }
 
     private fun systemDark() =

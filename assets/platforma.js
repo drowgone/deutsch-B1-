@@ -1527,7 +1527,11 @@
         rebuildFastSets();
         reconcileLibrary(new Set(old.map(w=>w.id)));
       }
-      if (window.androidNavigate) state.activeTab = localStorage.getItem('android-tab') || 'practice';
+      if (window.androidNavigate) {
+        const savedTab = localStorage.getItem('android-tab') || workspace.activeTab;
+        state.activeTab = [...document.querySelectorAll('.platform-header-nav [data-nav]')]
+          .some(button=>button.dataset.nav === savedTab) ? savedTab : 'dashboard';
+      }
       if (new URLSearchParams(location.search).has('movie') && (!workspace.activeTab || performance.getEntriesByType('navigation')[0]?.type === 'navigate')) state.activeTab = 'movie';
       rebuildFastSets();
       if (workspace.backupResume) {
@@ -3514,7 +3518,6 @@
     }
 
     function render({keepScroll = false} = {}) {
-      if (window.androidNavigate && !['practice','movie','dashboard'].includes(state.activeTab)) state.activeTab='practice';
       studyStats.tick();
       capturePlace();
       clearAvatarPrank();
@@ -3534,7 +3537,6 @@
         ? [focused.selectionStart, focused.selectionEnd] : null;
       if (state.activeTab !== 'movie') moviePlayer.close();
       if (state.activeTab === 'movie') moviePlayer.mount(root);
-      else if (state.activeTab === "dashboard" && window.androidNavigate) root.innerHTML = studyStats.render()+studyStats.chartCard();
       else if (state.activeTab === "dashboard") {
         const words = getAllWords();
         root.innerHTML = renderDashboard(words);
@@ -3612,7 +3614,7 @@
                 </div>
                 <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight">Guten Tag! B1 sari har kungi qadamingiz</h1>
                 <p class="text-slate-300 text-sm sm:text-base">
-                  Platformada hozir <strong>${allLessons.length} ta dars</strong> va <strong>${allWords.length} ta so'z</strong> mavjud. IndexedDB bazasi 500+ dars va 3000+ so'zni kompyuter va telefonda tezkor saqlaydi.
+                  Platformada hozir <strong>${allLessons.length} ta dars</strong> va <strong>${allWords.length} ta so'z</strong> mavjud. ${window.androidBase ? '' : "IndexedDB bazasi 500+ dars va 3000+ so'zni kompyuter va telefonda tezkor saqlaydi."}
                 </p>
               </div>
               <div class="flex flex-wrap gap-2.5 shrink-0">
@@ -3622,7 +3624,7 @@
                 </button>
                 <button type="button" data-action="open-sync" class="px-4 py-3 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold text-sm transition flex items-center gap-2">
                   <i data-lucide="plus-circle" class="w-4 h-4"></i>
-                  <span>Jadval darsini qo'shish</span>
+                  <span>${window.androidBase ? 'Dars qo‘shish' : "Jadval darsini qo'shish"}</span>
                 </button>
               </div>
             </div>
@@ -6156,7 +6158,7 @@
         }
       }
       for (const bell of document.querySelectorAll('[data-action="timer-notifications"]')) {
-        bell.hidden = !("Notification" in window) || !window.isSecureContext;
+        bell.hidden = !window.androidNotice && (!("Notification" in window) || !window.isSecureContext);
         const granted = timerNoticesEnabled();
         bell.setAttribute("aria-pressed",String(granted));
         bell.title = granted ? "Bildirishnomalar yoqilgan · O‘chirish" : "Bildirishnomalar o‘chirilgan · Yoqish";
@@ -6223,6 +6225,8 @@
     }
 
     async function refreshStoredFocusTimer() {
+      // Mobile workspaces (including the running timer) are local to the phone.
+      if (window.androidBase) return;
       const previous = workspace.focusTimer;
       const result = await profileSync.refreshTimer();
       if (!result || !Object.hasOwn(result,"focusTimer") || workspace.focusTimer !== previous) return;
@@ -6558,11 +6562,13 @@
     }
 
     function timerNoticesEnabled() {
+      if (window.androidNotice) return androidNotice.allowed && workspace.timerNotifications === true;
       return window.Notification?.permission === "granted" && workspace.timerNotifications !== false;
     }
 
     async function sendFocusNotice(title,body) {
       if (!timerNoticesEnabled()) return;
+      if (window.androidNotice) return androidNotice.show(title,body);
       const options = {body,tag:timerNoticeTag,data:{url:location.href}};
       try {
         const worker = await focusNoticeWorker();
@@ -6581,6 +6587,7 @@
     }
 
     async function enableTimerNotifications() {
+      if (window.androidNotice) return androidNotice.toggle();
       if (!window.Notification || !window.isSecureContext) return;
       const enable = !timerNoticesEnabled();
       if (enable && Notification.permission !== "granted") {
@@ -6618,6 +6625,7 @@
     window.addEventListener("focus",refreshOnReturn);
 
     function openSyncModal(tab = "schedule") {
+      if (tab === "schedule" && window.androidLibrary) return window.androidLibrary();
       ui.syncTab = tab;
       setModalOpen("sync-modal", true);
       updateSyncModalTabs();

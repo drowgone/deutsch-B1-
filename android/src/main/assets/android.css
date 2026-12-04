@@ -70,3 +70,24 @@
 #android-library .lesson-json { display:grid; gap:6px; margin-top:14px; font-size:12px; font-weight:650 }
 #android-library textarea { width:100%; min-width:0; padding:10px; border:1px solid #94a3b8; border-radius:12px; background:transparent; color:inherit; font:14px/1.45 monospace; resize:vertical }
 #android-library textarea:focus { outline:2px solid #f59e0b; outline-offset:1px }
+#phone-header > strong { font-size:.95rem; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#phone-header #focus-timer-dock { width:auto; flex:none }
+#phone-header .focus-dock button { min-width:30px; min-height:30px }
+#phone-header .focus-dock-time { min-width:max-content }
+#phone-menu[open] { display:grid; grid-template-columns:1fr auto; grid-template-rows:auto minmax(0,1fr); padding:10px 12px }
+#phone-menu > strong { align-self:center; padding-left:10px }
+#phone-menu nav { grid-column:1/-1; align-content:start; grid-auto-rows:max-content; overflow:auto; overscroll-behavior:contain; padding:6px 2px 14px; }
+#phone-menu nav [data-destination=search] { margin-top:10px; position:relative }
+#phone-menu nav [data-destination=search]::before { content:""; position:absolute; inset:-7px 4px auto; border-top:1px solid var(--border-color) }
+#phone-menu [aria-current=page]::after { content:"";width:6px;height:6px;border-radius:50%;background:currentColor;margin-left:auto; }
+#phone-menu nav button { text-align:left }
+#phone-menu nav button svg { flex:none }
+#app-root { min-width:0; overflow-wrap:break-word }
+@media(max-width:600px){
+  #app-root:is([data-motion-view=lessons],[data-motion-view=vocab],[data-motion-view=grammar],[data-motion-view=goethe],[data-motion-view=roadmap]) :is(.p-6,.p-8) { padding:1rem }
+  #app-root[data-motion-view=dashboard] .db-kpis > div { padding:.9rem }
+}
+@media(max-width:600px){
+  #app-root[data-motion-view=dashboard] .space-y-6 > section:first-child { padding:1rem }
+  #app-root[data-motion-view=dashboard] .space-y-6 > section:first-child button { padding:.65rem .7rem; font-size:.78rem }
+}

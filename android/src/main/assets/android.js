@@ -12,6 +12,19 @@
   window.androidSpeech=(id,event,charIndex)=>{
     if(id===serial)current?.['on'+event]?.({name:'word',charIndex});
   };
+  window.androidNotice={
+    allowed:send('notice-status')==='true',
+    show:(title,body)=>send('notice',{title,body}),
+    toggle(){
+      if(!timerNoticesEnabled())send('notice-request');
+      else {workspace.timerNotifications=false;writeWorkspace();syncFocusTimer();}
+    },
+    result(allowed){
+      this.allowed=allowed;workspace.timerNotifications=allowed;
+      writeWorkspace();syncFocusTimer();
+      showToast(allowed?'Taymer bildirishnomalari yoqildi.':'Android sozlamalaridan bildirishnomalarga ruxsat bering.');
+    }
+  };
   window.androidRecording=active=>send('recording',{active});
   window.androidPip=active=>{
     document.documentElement.classList.toggle('tv-pip',active);
@@ -23,6 +36,7 @@
   window.androidStopTV=()=>document.querySelector('[data-tv-record][aria-pressed=true]')?.click();
   window.androidImmersive=active=>send('immersive',{active});
   window.androidNavigate=tab=>document.querySelector('#platform-header [data-nav="'+tab+'"]')?.click();
+  const visited=[];
   window.androidBack=()=>{
     const floating=document.querySelector(':popover-open');
     if(floating){document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));return true;}
@@ -30,11 +44,16 @@
     if(menu){menu.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));return true;}
     const dialog=document.querySelector('dialog[open]');
     if(dialog){dialog.requestClose?.();return true;}
+    if(getOpenModal()){closeAllModals();return true;}
     const full=document.fullscreenElement || document.querySelector('.movie-expanded');
     if(full){full.querySelector('#movie-full,#tv-full')?.click();return true;}
     const mode=document.querySelector('[data-media][aria-pressed=true]');
     if(mode){mode.click();return true;}
-    if(document.querySelector('#app-root').dataset.motionView==='movie'){androidNavigate('practice');return true;}
+    if(visited.length>1){
+      visited.pop();
+      androidNavigate(visited.at(-1));
+      return true;
+    }
     return false;
   };
   document.addEventListener('DOMContentLoaded',()=>{
@@ -42,7 +61,11 @@
     function sync(){
       const tab=root.dataset.motionView;
       if(!tab)return;
-      localStorage.setItem('android-tab',tab);
+      if(visited.at(-1)!==tab){
+        visited.push(tab);
+        if(visited.length>20)visited.shift();
+      }
+      if(localStorage.getItem('android-tab')!==tab)localStorage.setItem('android-tab',tab);
       send('view',{tab,mode:state.themeMode,title:themeToggle.title,dark:document.documentElement.classList.contains('dark')});
     }
     new MutationObserver(sync).observe(root,{attributes:true,attributeFilter:['data-motion-view']});
@@ -162,7 +185,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     reconcileLibrary(before);
     writeState();
     profileSync.flush().then(()=>androidLinkStatus());
-    if(state.activeTab==='practice')render({keepScroll:true});
+    if(state.activeTab!=='movie')render({keepScroll:true});
     editor.value='';invalidate();
     panel.close();
     showToast('Dars telefonda saqlandi.','success');
@@ -175,8 +198,11 @@ document.addEventListener('DOMContentLoaded',()=>{
   header.innerHTML='<button aria-label="Menyuni ochish" aria-controls="phone-menu"><i data-lucide="menu"></i></button><strong></strong><button data-link-indicator aria-label="Wi-Fi orqali ulash"><i data-lucide="wifi"></i></button>';
   drawer.innerHTML='<strong>Deutsch B1</strong><button data-dismiss aria-label="Yopish">×</button><nav></nav>';
   const nav=drawer.querySelector('nav');
+  // Use the shared navigation as the source of tab names, order and icons.
   const items=[
-    ['dashboard','Dashboard','layout-dashboard'],['practice','Kartalar','layers'],['movie','Media','monitor-play'],
+    ...Array.from(document.querySelectorAll('.platform-header-nav [data-nav]'),b=>
+      [b.dataset.nav,b.getAttribute('aria-label'),b.querySelector('[data-lucide]').dataset.lucide]),
+    ['search','Qidiruv','search'],
     ['library','Dars qo‘shish','plus'],['theme','Rang rejimi','sun-moon'],['wifi','Wi-Fi','wifi']
   ];
   for(const [id,label,icon] of items){
@@ -186,7 +212,8 @@ document.addEventListener('DOMContentLoaded',()=>{
     if(id==='wifi'){button.dataset.linkIndicator='';button.innerHTML+=' <small data-link-description></small>';}
     button.onclick=()=>{
       drawer.close();
-      if(id==='wifi')openWifi();
+      if(id==='search')document.querySelector('#global-search-btn').click();
+      else if(id==='wifi')openWifi();
       else if(id==='theme')themeToggle.click();
       else if(id==='library')androidLibrary();
       else androidNavigate(id);
@@ -194,7 +221,11 @@ document.addEventListener('DOMContentLoaded',()=>{
     nav.append(button);
   }
   document.body.prepend(header);document.body.append(drawer);
-  header.firstElementChild.onclick=()=>drawer.showModal();
+  header.querySelector('strong').after(document.getElementById('focus-timer-dock'));
+  header.firstElementChild.onclick=()=>{
+    drawer.showModal();
+    nav.querySelector('[aria-current=page]')?.scrollIntoView({block:'nearest'});
+  };
   header.lastElementChild.onclick=openWifi;
   drawer.querySelector('[data-dismiss]').onclick=()=>drawer.close();
   drawer.onclick=e=>{if(e.target===drawer && e.clientX>drawer.getBoundingClientRect().right)drawer.close();};

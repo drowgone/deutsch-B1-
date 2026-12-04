@@ -25,16 +25,20 @@ Oddiy ishga tushirishda terminal ochiq turadi; serverni to‘xtatish uchun <kbd>
 
 ## Android va Wi-Fi
 
-**Kartalar** va **Media** Android ilovasida ham ishlaydi. Kompyuterda `./start.sh` ishlayotganida va telefon shu Wi-Fi tarmog‘iga ulanganida ochiq ilova va brauzer darslar hamda lug‘atdagi o‘zgarishlarni taxminan har 5 soniyada tekshiradi. Har bir qurilma o‘zining ochiq tabi va o‘yindagi joyini saqlaydi.
+Android ilovasida **☰** menyusidan platformaning sakkizta bo‘limini ochasiz. **Bosh sahifa** oxirgi dars, kun so‘zi, taymer va statistikani ko‘rsatadi. **Darslar**, **So‘zlar**, **Kartalar**, **Grammatika**, **Goethe va matn**, **Media** hamda **Reja** shu menyuda. **Qidiruv** dars va so‘zlarni topadi. Android’ning **Orqaga** tugmasi avval oynani yopadi yoki oldingi bo‘limga qaytaradi.
+
+**Reja** taymeri shu qurilmada ishlaydi. Boshqa tabga o‘tganda vaqt va pauza tugmasi yuqorida ko‘rinadi. Tizim bildirishnomasi uchun taymerdagi qo‘ng‘iroqni bosing va Android ruxsatini bering. Android ilovani fonda to‘xtatsa, xabar qayta ochilganda kechikib kelishi mumkin.
+
+Kompyuterda `./start.sh` ishlayotganida va telefon shu Wi-Fi tarmog‘iga ulanganida ochiq ilova va brauzer darslar hamda lug‘atdagi o‘zgarishlarni taxminan har 5 soniyada tekshiradi. Har bir qurilma o‘zining ochiq tabi va o‘yindagi joyini saqlaydi.
 
 | Amaliyot | Natija |
 |---|---|
-| Telefonda **＋ → JSON fayl tanlash → Qo‘shish** | Darsdagi so‘zlar kartalarga darhol qo‘shiladi. To‘liq dars va asl JSON kompyuter profiliga yuboriladi. Mavjud dars raqami uchun **Yangilash** chiqadi. |
+| Telefonda **☰ → Dars qo‘shish → JSON fayl tanlash → Qo‘shish** | Darsdagi so‘zlar kartalarga darhol qo‘shiladi. To‘liq dars va asl JSON kompyuter profiliga yuboriladi. Mavjud dars raqami uchun **Yangilash** chiqadi. |
 | Kompyuterda dars yoki so‘z qo‘shish | Ilova lug‘ati yangilanadi. Yangi kartalar joriy filtrlarga mos bo‘lsa, to‘plamga qo‘shiladi. |
 | Telefonda TV yozish | Video, ovoz va mavjud subtitrlar qismlarga bo‘lib telefonda saqlanadi. Yozish tugagach fayl kompyuterga yuboriladi. Ulanish uzilsa, yuborish davom ettiriladi. |
 | Ikkala qurilmada **Media → Movie** | Bitta umumiy kutubxona ochiladi. Film kompyuterdan uzatiladi. Uni savatga ko‘chirish ikkala qurilmaga ham ta’sir qiladi. |
 
-Dars fayli 8 MB gacha bo‘lishi mumkin. Bitta dars, darslar ro‘yxati yoki `{"lessons":[...]}` qabul qilinadi. Har bir darsda `title` va `words` bo‘lsin. **＋** oynasi ulanish va yuborishni kutayotgan yozuvlar sonini ko‘rsatadi.
+Dars fayli 8 MB gacha bo‘lishi mumkin. Bitta dars, darslar ro‘yxati yoki `{"lessons":[...]}` qabul qilinadi. Har bir darsda `title` va `words` bo‘lsin. **Dars qo‘shish** oynasi ulanish va yuborishni kutayotgan yozuvlar sonini ko‘rsatadi.
 
 > Kompyuter o‘chiq bo‘lsa, kartalar va dars importi ishlaydi. Jonli TV uchun internet kerak. Movie va ovozdan avtomatik subtitr olish uchun kompyuter ham ishlashi kerak. Server saqlaganini tasdiqlagach, yozuvning vaqtinchalik nusxasi telefondan olib tashlanadi. Android fondagi yuborishni kechiktirishi mumkin. Ilovani ochish navbatni yana tekshiradi.
 
@@ -50,12 +54,12 @@ Ekranga tegish ovozni o‘chiradi yoki yoqadi. **Jonli efirga qaytish** tugmasi 
 ### Birinchi ulanish
 
 1. Kompyuterda yuqoridagi **Wi-Fi → Telefon ulash** tugmasini bosing.
-2. Ikki daqiqa ichida telefonda **＋ → Wi-Fi orqali ulash → Kompyuterni topish**ni bosing. Avtomatik qidirish ishlamasa, kompyuter oynasidagi IP manzilini kiriting.
+2. Ikki daqiqa ichida telefonda **Wi-Fi → Kompyuterni topish**ni bosing. Avtomatik qidirish ishlamasa, kompyuter oynasidagi IP manzilini kiriting.
 3. **Ikkala ekrandagi kodni to‘liq solishtiring.** Kodlar bir xil bo‘lsagina avval kompyuterda, keyin telefonda tasdiqlang.
 
 Shundan keyin qurilmalar bir tarmoqda avtomatik ulanadi. Juftlash va sinxronlash uchun ADB kerak emas. Telefon yo‘qolsa, kompyuterdagi Wi-Fi oynasida o‘sha qurilma yonidagi **Uzish → Tasdiqlash**ni bosing.
 
-Ilova tepasidagi rang tugmasi **Tizim → Kunduzgi → Tungi** tartibida ishlaydi. Tanlov sinxronlanadi. **Tizim** rejimida har bir qurilma o‘zining rang sozlamasiga amal qiladi. Android’da pleyer to‘liq ekranda gorizontal ochiladi. Qaytish uchun pleyerdagi kichraytirish tugmasini yoki **Orqaga**ni bosing.
+Menyudagi **Rang rejimi** tugmasi **Tizim → Kunduzgi → Tungi** tartibida ishlaydi. Tanlov sinxronlanadi. **Tizim** rejimida har bir qurilma o‘zining rang sozlamasiga amal qiladi. Android’da pleyer to‘liq ekranda gorizontal ochiladi. Qaytish uchun pleyerdagi kichraytirish tugmasini yoki **Orqaga**ni bosing.
 
 <details>
 <summary><strong>Android ilovasini yig‘ish va ulanish tafsilotlari</strong></summary>

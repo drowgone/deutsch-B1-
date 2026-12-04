@@ -7,7 +7,8 @@ const studyStats = (() => {
     quiz:"Tezkor test", srs:"SRS takrorlash", builder:"Gap konstruktori"
   };
   const phoneId=window.androidBase ? (localStorage.phoneStudyId ||= crypto.randomUUID()) : '';
-  const phoneTabs={practice:'Kartalar',movie:'Media',dashboard:'Dashboard'};
+  const phoneTabs=Object.fromEntries([...document.querySelectorAll('.platform-header-nav [data-nav]')]
+    .map(button=>[button.dataset.nav,button.getAttribute('aria-label')]));
   const phoneName=phoneId ? JSON.parse(prompt('deutsch-android','{"action":"library"}') || '{}').deviceName : '';
   const idleMs = 60_000;
   let started = false, lastInput = -Infinity, lastTick = 0, eligibleUntil = 0, section = "", dirty = false;
