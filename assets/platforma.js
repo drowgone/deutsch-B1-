@@ -1008,6 +1008,48 @@
           safe[k] = raw[k];
         }
       }
+      try {
+        safe.completedLessons = [...new Set(safe.completedLessons.map(Number).filter(n => Number.isSafeInteger(n) && n > 0))];
+        safe.masteredWords = safe.masteredWords.map(id => lessonItemId(id, "")).filter(Boolean);
+        safe.favoriteWords = safe.favoriteWords.map(id => lessonItemId(id, "")).filter(Boolean);
+        safe.customLessons = safe.customLessons.map((item, i) => {
+          if (!item || typeof item !== "object" || Array.isArray(item)) throw Error("invalid lesson");
+          const fallbackId = Number.isSafeInteger(Number(item.id)) && Number(item.id) > 0 ? Number(item.id) : i + 1;
+          const normalized = normalizeLessonObj(item, fallbackId);
+          if (typeof item.sourceJson === "string") normalized.sourceJson = item.sourceJson;
+          return normalized;
+        });
+        safe.customWords = safe.customWords.map((word, i) => {
+          if (!word || typeof word !== "object" || Array.isArray(word)) throw Error("invalid word");
+          const normalized = normalizeImportedWord(word, "cw_restored_" + i);
+          if (!normalized) return null;
+          normalized.lessonId = null;
+          normalized.level = lessonText(word.level) || "Shaxsiy";
+          return normalized;
+        }).filter(Boolean);
+        safe.customReadingTexts = safe.customReadingTexts.map((rt, i) => {
+          if (!rt || typeof rt !== "object" || Array.isArray(rt)) throw Error("invalid reading");
+          const normalized = normalizeLessonReading(rt, "restored_" + i, lessonText(rt.level) || "A1.2", lessonText(rt.title));
+          if (normalized && Number.isSafeInteger(Number(rt.lessonDay)) && Number(rt.lessonDay) > 0) normalized.lessonDay = Number(rt.lessonDay);
+          return normalized;
+        }).filter(Boolean);
+        safe.customGoetheTasks = safe.customGoetheTasks.map((gt, i) => {
+          if (!gt || typeof gt !== "object" || Array.isArray(gt)) throw Error("invalid goethe");
+          return normalizeLessonGoethe(gt, "restored_" + i, lessonText(gt.level) || "A1");
+        }).filter(Boolean);
+        const annotations = {};
+        for (const [wid, note] of Object.entries(safe.wordAnnotations)) {
+          const validId = lessonItemId(wid, "");
+          if (!validId || !note || typeof note !== "object" || Array.isArray(note)) continue;
+          const textForms = (Array.isArray(note.textForms) ? note.textForms : [])
+            .filter(f => lessonText(f?.de))
+            .map(f => ({ de: lessonText(f.de), uz: lessonText(f.uz) }));
+          annotations[validId] = { uz: lessonText(note.uz), textForms };
+        }
+        safe.wordAnnotations = annotations;
+      } catch {
+        return null;
+      }
       const recovery = raw.lesson13ImportRecovery;
       if (recovery?.restored === true) {
         safe.lesson13ImportRecovery = { restored: true };
@@ -2719,7 +2761,8 @@
         .replace(/&/g, "&amp;")
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
     }
 
     const wordTypeSelect = document.getElementById('cw-article');
@@ -3235,8 +3278,8 @@
                   <div class="p-4 rounded-xl border ${!hasPicked ? 'bg-slate-50 border-slate-200' : ok ? 'bg-emerald-50/60 border-emerald-200' : 'bg-rose-50/60 border-rose-200'} flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div class="text-sm font-semibold text-slate-900">${idx + 1}. ${esc(item.q)}</div>
                     <div class="flex items-center gap-2 shrink-0">
-                      <button type="button" data-action="answer-reading" data-key="${key}" data-val="true" data-correct="${item.ans === true}" class="px-3.5 py-1.5 rounded-lg text-xs font-bold border transition ${picked === true ? (ok ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-rose-600 text-white border-rose-600') : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'}">Richtig</button>
-                      <button type="button" data-action="answer-reading" data-key="${key}" data-val="false" data-correct="${item.ans === false}" class="px-3.5 py-1.5 rounded-lg text-xs font-bold border transition ${picked === false ? (ok ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-rose-600 text-white border-rose-600') : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'}">Falsch</button>
+                      <button type="button" data-action="answer-reading" data-key="${esc(key)}" data-val="true" data-correct="${item.ans === true}" class="px-3.5 py-1.5 rounded-lg text-xs font-bold border transition ${picked === true ? (ok ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-rose-600 text-white border-rose-600') : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'}">Richtig</button>
+                      <button type="button" data-action="answer-reading" data-key="${esc(key)}" data-val="false" data-correct="${item.ans === false}" class="px-3.5 py-1.5 rounded-lg text-xs font-bold border transition ${picked === false ? (ok ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-rose-600 text-white border-rose-600') : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'}">Falsch</button>
                     </div>
                   </div>`;
               }).join("")}
@@ -3278,13 +3321,13 @@
               <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div><span class="text-xs font-bold text-amber-700">${esc(wTask.part || 'Schreiben')}</span><h3 class="text-lg font-extrabold text-slate-900">${esc(wTask.title)}</h3></div>
-                  <span class="px-3 py-1 rounded-full text-xs font-bold ${wc >= (wTask.targetWords || 30) ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'}">Yozilgan: <span id="wc-${wTask.id}">${wc}</span> / ${wTask.targetWords || 30} so'z</span>
+                  <span class="px-3 py-1 rounded-full text-xs font-bold ${wc >= (wTask.targetWords || 30) ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'}">Yozilgan: <span id="wc-${esc(wTask.id)}">${wc}</span> / ${wTask.targetWords || 30} so'z</span>
                 </div>
                 <p class="text-sm text-slate-700">${esc(wTask.prompt)}</p>
                 <ul class="space-y-1.5 bg-slate-50 p-4 rounded-xl border border-slate-200/70 text-xs text-slate-700">${(wTask.points || []).map(p => `<li class="flex items-start gap-2"><span class="text-amber-600 font-bold">✓</span><span>${esc(p)}</span></li>`).join("")}</ul>
-                <textarea data-writing-id="${wTask.id}" rows="5" placeholder="Nemis tilida javobingizni yozing..." class="w-full rounded-xl border border-slate-300 p-3.5 text-sm leading-relaxed focus:ring-2 focus:ring-slate-900 focus:outline-none">${esc(draft)}</textarea>
+                <textarea data-writing-id="${esc(wTask.id)}" rows="5" placeholder="Nemis tilida javobingizni yozing..." class="w-full rounded-xl border border-slate-300 p-3.5 text-sm leading-relaxed focus:ring-2 focus:ring-slate-900 focus:outline-none">${esc(draft)}</textarea>
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                  <button type="button" data-action="toggle-writing-sample" data-tid="${wTask.id}" class="text-xs font-bold text-amber-700 hover:underline">${showSample ? "Namuna javobni yashirish" : "Namuna javobni ko'rish"}</button>
+                  <button type="button" data-action="toggle-writing-sample" data-tid="${esc(wTask.id)}" class="text-xs font-bold text-amber-700 hover:underline">${showSample ? "Namuna javobni yashirish" : "Namuna javobni ko'rish"}</button>
                   <button type="button" data-show-captions data-speak="${esc(draft || wTask.sample)}" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5"><i data-lucide="volume-2" class="w-3.5 h-3.5"></i><span>Tinglash</span></button>
                 </div>
                 ${showSample ? `<div class="p-4 rounded-xl bg-emerald-50/60 border border-emerald-200 text-sm whitespace-pre-line text-slate-800"><div class="text-xs font-extrabold text-emerald-800 mb-1">Namuna javob:</div>${esc(wTask.sample)}</div>` : ''}
@@ -3299,8 +3342,8 @@
                 <div class="flex flex-wrap items-center justify-between gap-3">
                   <div><span class="text-xs font-bold text-amber-700">${esc(lTask.part || 'Hören')}</span><h3 class="text-lg font-extrabold text-slate-900">${esc(lTask.title)}</h3></div>
                   <div class="flex items-center gap-2">
-                    <button type="button" data-action="play-listening" data-tid="${lTask.id}" data-speech-target="transcript-${esc(lTask.id)}" data-text="${esc(lTask.transcript)}" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center gap-1.5"><i data-lucide="headphones" class="w-4 h-4"></i><span>Tinglash (${plays})</span></button>
-                    <button type="button" data-action="toggle-listening-transcript" data-tid="${lTask.id}" class="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700">${showTr ? "Matnni yashirish" : "Audio matni"}</button>
+                    <button type="button" data-action="play-listening" data-tid="${esc(lTask.id)}" data-speech-target="transcript-${esc(lTask.id)}" data-text="${esc(lTask.transcript)}" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center gap-1.5"><i data-lucide="headphones" class="w-4 h-4"></i><span>Tinglash (${plays})</span></button>
+                    <button type="button" data-action="toggle-listening-transcript" data-tid="${esc(lTask.id)}" class="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700">${showTr ? "Matnni yashirish" : "Audio matni"}</button>
                   </div>
                 </div>
                 <div id="transcript-${esc(lTask.id)}" lang="de" ${showTr ? '' : 'hidden'} class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-700">${renderSpeechText(lTask.transcript)}</div>
@@ -3319,7 +3362,7 @@
                             let cls = "bg-white border-slate-300 text-slate-800 hover:bg-slate-100";
                             if (selected && ok) cls = "bg-emerald-600 border-emerald-600 text-white";
                             else if (selected && !ok) cls = "bg-rose-600 border-rose-600 text-white";
-                            return `<button type="button" data-action="answer-listening" data-key="${key}" data-idx="${oi}" data-correct="${oi === Number(q.ans)}" class="px-3.5 py-2 rounded-lg border text-xs font-bold transition ${cls}">${esc(opt)}</button>`;
+                            return `<button type="button" data-action="answer-listening" data-key="${esc(key)}" data-idx="${oi}" data-correct="${oi === Number(q.ans)}" class="px-3.5 py-2 rounded-lg border text-xs font-bold transition ${cls}">${esc(opt)}</button>`;
                           }).join("")}
                         </div>
                       </div>`;
@@ -5152,7 +5195,7 @@
                                     let cls = "bg-white border-slate-300 text-slate-800 hover:bg-slate-100";
                                     if (selected && ok) cls = "bg-emerald-600 border-emerald-600 text-white";
                                     else if (selected && !ok) cls = "bg-rose-600 border-rose-600 text-white";
-                                    return `<button type="button" data-action="answer-listening" data-key="${key}" data-idx="${oi}" data-correct="${oi === Number(q.ans)}" class="px-3.5 py-2 rounded-lg border text-xs font-bold transition ${cls}">${esc(opt)}</button>`;
+                                    return `<button type="button" data-action="answer-listening" data-key="${esc(key)}" data-idx="${oi}" data-correct="${oi === Number(q.ans)}" class="px-3.5 py-2 rounded-lg border text-xs font-bold transition ${cls}">${esc(opt)}</button>`;
                                   }).join("")}
                                 </div>
                               </div>
@@ -7266,7 +7309,7 @@
       const workspace = record(p.workspace?.positions) ? p.workspace : {positions:{},ui:{},activeTab:state.activeTab,selectedLessonId:state.selectedLessonId};
       const at = Date.parse(data.exportedAt);
       if (!modern && Number.isFinite(at)) workspace.backupResume = {at,media:null};
-      return {state:modern ? raw : {...raw,...state},workspace,movie:record(p.movie) ? p.movie : {},captions:['flow','line','word'].includes(p.captions) ? p.captions : 'flow',subtitles:record(p.subtitles) ? p.subtitles : {}};
+      return {state,workspace,movie:record(p.movie) ? p.movie : {},captions:['flow','line','word'].includes(p.captions) ? p.captions : 'flow',subtitles:record(p.subtitles) ? p.subtitles : {}};
     }
     document.getElementById('restore-backup-input').addEventListener('change',async ({target:input})=>{
       const file = input.files?.[0]; if (!file) return;
