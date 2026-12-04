@@ -188,7 +188,7 @@ def index_movie(path, key):
                audio="Nemischa audio" if audio and german(audio) else ("Asl audio · nemischa trek aniqlanmadi" if audio else "Audio treki yo‘q"),
                sub=cached_sub, note=(("" if cached_sub else "Subtitr ajratilmoqda…") if sub else
                ("Nemischa rasmli subtitr" if picture else "Nemischa subtitr topilmadi.")))
-        if (path.name.startswith("TV - ") and not subtitles and audio and german(audio)
+        if ((path.name.startswith("TV - ") or recording_id(path, key)) and not subtitles and audio and german(audio)
                 and movie_words.available() and not path.with_name(path.stem.rstrip(".") + ".auto.words.de.srt").exists()):
             update(key, transcriptStatus="preparing")
             transcripts.submit(prepare_recording_transcript, path, key)
@@ -213,15 +213,35 @@ def index_movie(path, key):
 TRASH_LIFETIME = 7 * 24 * 3600
 
 
-def movie_key(path):
+def movie_key(path, name=None):
     stat = path.stat()
-    return hashlib.sha256(f"{path.name}:{stat.st_size}:{stat.st_mtime_ns}".encode()).hexdigest()[:32]
+    return hashlib.sha256(f"{name or path.name}:{stat.st_size}:{stat.st_mtime_ns}".encode()).hexdigest()[:32]
+
+
+LEGACY_TV_NAME = re.compile(
+    r"TV - (.+ - \d{4}-\d{2}-\d{2} )(\d{2}-\d{2}-\d{2}) - ([0-9a-f]{32}|[0-9a-f]{6})")
+
+
+def recording_id(path, key):
+    old = LEGACY_TV_NAME.fullmatch(path.stem)
+    if old and len(old[3]) == 32:
+        return old[3]
+    try:
+        return (TV_DRAFTS / "ids" / key).read_text(encoding="ascii")
+    except FileNotFoundError:
+        return None
 
 
 def movie_title(path, key):
     try:
         return (CACHE / key / "title.txt").read_text(encoding="utf-8")
     except FileNotFoundError:
+        old = LEGACY_TV_NAME.fullmatch(path.stem)
+        if old:
+            return old[1] + old[2].replace("-", ":")
+        if recording_id(path, key):
+            return re.sub(r"(\d\d)-(\d\d)-(\d\d)(?=(?: \(\d+\))?$)",
+                          r"\1:\2:\3", path.stem)
         return path.stem
 
 
@@ -262,6 +282,7 @@ def purge_video(path):
     if key not in catalog and (CACHE / key).is_dir():
         shutil.rmtree(CACHE / key)
     path.unlink()
+    (TV_DRAFTS / "ids" / key).unlink(missing_ok=True)
     path.parent.rmdir()
 
 
@@ -298,10 +319,12 @@ def watch():
                 sources[key] = path
                 if key not in catalog:
                     catalog[key] = {"id": key, "name": movie_title(path, key), "status": "pending"}
+                    recording = recording_id(path, key)
+                    if recording:
+                        catalog[key]["recordingId"] = recording
+                    if recording or path.name.startswith("TV - "):
+                        catalog[key]["tvRecording"] = True
                 entry = catalog[key]
-                recording = re.search(r"^TV - .* - ([0-9a-f]{32})$", path.stem)
-                if recording:
-                    entry["recordingId"] = recording[1]
                 external[key] = {t["id"]: path for t,path in sidecars}
                 entry["files"] = [t for t,_ in sidecars]
                 start = key in previous and entry["status"] == "pending"
@@ -319,9 +342,34 @@ def watch():
         time.sleep(1)
 
 
-def save_tv_clip(source, folder, channel, ext, cues, title=None):
-    name = re.sub(r"[^\w .-]", "", channel)[:64].strip() or "TV"
-    title = title or f"TV - {name} - {time.strftime('%Y-%m-%d %H-%M-%S')} - {uuid.uuid4().hex[:6]}"
+def publish_recording(out, title, session):
+    # The private mapping survives cache clears, trash/restore and display renames.
+    # Never overwrite another recording made in the same second.
+    ids = TV_DRAFTS / "ids"
+    ids.mkdir(parents=True, exist_ok=True)
+    with lock:
+        number = 1
+        while True:
+            stem = title if number == 1 else f"{title} ({number})"
+            target = MOVIES / (stem + ".mkv")
+            if target.is_file() and recording_id(target, movie_key(target)) == session:
+                return stem
+            if not target.exists():
+                marker = ids / movie_key(out, target.name)
+                marker.write_text(session, encoding="ascii")
+                try:
+                    os.link(out, target)
+                    return stem
+                except FileExistsError:
+                    marker.unlink(missing_ok=True)
+            number += 1
+
+
+def save_tv_clip(source, folder, channel, ext, cues, stamp=None, session=None):
+    name = re.sub(r"[^\w .-]", "", channel)[:64].strip(" .") or "TV"
+    if not isinstance(stamp, str) or not re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", stamp):
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+    title = f"{name} - {stamp.replace(':','-')}"
     cmd = ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file",
            "-f", "mov" if ext == "mp4" else "matroska", "-i", str(source)]
     if cues:
@@ -340,8 +388,7 @@ def save_tv_clip(source, folder, channel, ext, cues, title=None):
         cmd += ["-map","1:0","-c:s","srt","-metadata:s:s:0","language=deu","-disposition:s:0","default"]
     out = folder / "ready.mkv"
     subprocess.run(cmd+[str(out)],check=True,timeout=600)
-    out.replace(MOVIES / (title+".mkv"))
-    return title
+    return publish_recording(out, title, session or uuid.uuid4().hex)
 
 
 # Each committed part contains the MediaRecorder bytes and that interval's cues.
@@ -368,9 +415,9 @@ def finish_draft(folder):
                 with part.open("rb") as src:
                     meta = json.loads(src.readline())
                     if index == 0:
-                        channel = re.sub(r"[^\w .-]", "", meta["channel"])[:64].strip() or "TV"
-                        stamp = time.strftime("%Y-%m-%d %H-%M-%S", time.localtime(part.stat().st_mtime))
-                        title = f"TV - {channel} - {stamp} - {folder.name}"
+                        channel = meta["channel"]
+                        stamp = meta.get("recordedAt") or time.strftime(
+                            "%Y-%m-%d %H:%M:%S", time.localtime(part.stat().st_mtime))
                         ext = meta["ext"]
                         if ext == "hls":
                             break
@@ -383,8 +430,7 @@ def finish_draft(folder):
         if ext == "hls":
             (work / "input").unlink()
             cues = tv_source.assemble(parts, work)
-        if not (MOVIES / (title+".mkv")).exists():
-            save_tv_clip(work / "input", work, channel, ext, cues, title)
+        save_tv_clip(work / "input", work, channel, ext, cues, stamp, folder.name)
     if folder.parent == TV_DRAFTS / "mobile":
         folder.with_suffix(".saved").touch()
     shutil.rmtree(folder)
@@ -698,7 +744,7 @@ class Handler(BaseHTTPRequestHandler):
                             block=self.rfile.read(min(1024**2,remaining))
                             if not block:raise ValueError("Incomplete recording")
                             dest.write(block);remaining-=len(block)
-                    title=save_tv_clip(src,folder,info["channel"],info["ext"],info["cues"])
+                    title=save_tv_clip(src,folder,info["channel"],info["ext"],info["cues"],info.get("recordedAt"))
             except (ValueError,KeyError,TypeError,subprocess.SubprocessError):
                 return self.send_error(400)
             except OSError:

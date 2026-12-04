@@ -1,3 +1,8 @@
+// Capture local wall time once, even if the upload happens days later.
+function tvRecordingStamp(date = new Date()) {
+  return new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,19).replace('T',' ');
+}
+
 // Keep the video clean and timestamp the broadcast cues on the recording timeline.
 function recordTVClip(video, captions, channel, finished) {
   if(!video.videoWidth || video.paused) throw Error('Avval jonli efirni ijro eting.');
@@ -7,6 +12,7 @@ function recordTVClip(video, captions, channel, finished) {
   let output,input,ownsInput=false,rec,frame,problem='', chunks=[];
   let manual=false, interrupted=false, retried=false, watchdog, paint;
   let started=0,lastText='',since=0;
+  const recordedAt=tvRecordingStamp();
   const cues=[];
   const lifetime=new AbortController();
   const session=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
@@ -94,7 +100,7 @@ function recordTVClip(video, captions, channel, finished) {
       const cueStart=Math.max(since,checkpointTime);
       if(lastText && end>cueStart)interval.push([cueStart,end,lastText]);
       checkpointTime=end;
-      const meta=new Blob([JSON.stringify({channel,ext:(rec.mimeType||e.data.type).includes('mp4')?'mp4':'webm',cues:interval})]);
+      const meta=new Blob([JSON.stringify({channel,recordedAt,ext:(rec.mimeType||e.data.type).includes('mp4')?'mp4':'webm',cues:interval})]);
       const body=new Blob([meta,e.data],{type:'application/octet-stream'});
       uploads=uploads.then(async()=>{
         if(uploadError)return;
@@ -130,7 +136,7 @@ function recordTVClip(video, captions, channel, finished) {
         window.showToast?.(window.androidBase?'Yozuv telefonda saqlandi. Wi-Fi orqali Movie’ga yuboriladi.':'TV yozuvi Movie kutubxonasiga saqlandi.','success');
       }catch{
         const url=URL.createObjectURL(blob),a=document.createElement('a');
-        a.href=url;a.download=channel+' '+new Date().toISOString().replace(/[:.]/g,'-')+'.'+ext;
+        a.href=url;a.download=channel+' - '+recordedAt.replaceAll(':','-')+'.'+ext;
         a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
         if(cues.length){
           const stamp=n=>new Date(n).toISOString().slice(11,23);

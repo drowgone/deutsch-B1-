@@ -23,6 +23,7 @@ function tvSourceRecorder(engine,video) {
     const picture=[...cache.values()].find(f=>f.type!=='audio' && f.start<=now+.08 && f.end>now);
     const audio=[...cache.values()].some(f=>f.type!=='video' && f.start<=now+.12 && f.end>now-.12);
     if(!picture || !audio)throw Error('Efir qismlari hali tayyor emas. Jonli efirga qaytib, yana urinib ko‘ring.');
+    const recordedAt=tvRecordingStamp();
     const start=picture.start, session=crypto.randomUUID().replaceAll('-','');
     const endpoint=window.androidBase+'/api/tv-recordings/'+session+'/';
     const saved=new Set();
@@ -49,7 +50,7 @@ function tvSourceRecorder(engine,video) {
       last=clock;
       parts.forEach(f=>saved.add(f.key));
       const segments=parts.map(({type,start,end,blob})=>({type,start,end,size:blob.size}));
-      const meta=new Blob([JSON.stringify({channel,ext:'hls',start,clock,final,cues,segments})]);
+      const meta=new Blob([JSON.stringify({channel,recordedAt,ext:'hls',start,clock,final,cues,segments})]);
       cues=[];
       const body=new Blob([meta,...parts.map(f=>f.blob),new Uint8Array(1)]);
       const part=index++;

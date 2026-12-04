@@ -26,6 +26,13 @@ internal class OfflineMovies(files: File, private val connect: (String,String,Ma
         m.optBoolean("direct") -> "original.mkv"
         else -> ""
     }
+    private val legacyName = Regex("""^TV - (.+ - [0-9]{4}-[0-9]{2}-[0-9]{2} )([0-9]{2}[-:][0-9]{2}[-:][0-9]{2})(?: - ([a-f0-9]{32}|[a-f0-9]{6}))?$""")
+    private fun displayName(m:JSONObject):JSONObject {
+        val match = legacyName.matchEntire(m.optString("name")) ?: return m
+        val (prefix, clock, id) = match.destructured
+        if(id.length==32 && !m.has("recordingId")) m.put("recordingId",id)
+        return m.put("name", prefix + clock.replace('-',':')).put("tvRecording", true)
+    }
     private fun recording(m:JSONObject)=m.optString("recordingId").ifEmpty { m.optString("name").substringAfterLast(" - ") }
     fun start(){
         worker.scheduleWithFixedDelay({connected=runCatching {
@@ -150,7 +157,7 @@ internal class OfflineMovies(files: File, private val connect: (String,String,Ma
                 m.put("offlineNote",note)
                 if(!connected)m.put("direct",false).put("streaming",false).put("compatible",JSONObject.NULL).put("status","error").put("note",note)
             }
-            result.put(m)
+            result.put(displayName(m))
         }
         for((id,d) in pending){
             val meta=File(folder(id),"local.json")

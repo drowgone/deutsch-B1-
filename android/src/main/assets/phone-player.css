@@ -9,14 +9,13 @@
 }
 #app-root .phone-player .movie-transport {display:grid;gap:9px;margin:2px 0 0}
 #app-root .phone-player .player-actions {
-  display:flex;align-items:center;justify-content:center;gap:clamp(3px,2vw,14px)
+  display:grid;align-items:center;grid-template-columns:minmax(min(112px,32%),1fr) 44px 52px 44px minmax(40px,1fr);gap:1px
 }
 #app-root .phone-player .player-actions button {
   width:44px;height:44px;min-width:0;padding:0;position:relative;border-radius:50%;
   background:transparent;border-color:transparent;box-shadow:none;flex:none
 }
-#app-root .player-actions button:first-child {margin-right:auto}
-#app-root .player-actions button:last-child {margin-left:auto}
+#app-root .player-actions > button:last-child {margin-left:auto}
 #app-root .player-actions button svg {width:22px;height:22px}
 #app-root .phone-player .player-actions .movie-primary {
   background:var(--movie-accent);color:#211600;width:52px;height:52px
@@ -74,8 +73,8 @@
 #app-root .mobile-full .player-options select {background:#152033;color:white;border-color:#475569}
 #app-root .mobile-full .player-options button::after {content:none!important}
 #app-root .mobile-full .player-options button[aria-pressed=true]:not([data-tv-record]) {color:#fde68a;background:#44371a;border-color:#98701d}
-#app-root .mobile-full .player-actions button:first-child {order:1;margin-left:auto}
-#app-root .mobile-full .player-actions button:last-child {order:3}
+#app-root .mobile-full .player-volume {order:1;margin-left:auto}
+#app-root .mobile-full .player-actions > button:last-child {order:3}
 #app-root .mobile-full .player-options > * {order:2}
 #app-root .phone-player.mobile-full :is(#movie-tools-toggle,.phone-study-close) {display:inline-flex}
 #app-root .mobile-full.movie-tools-open .movie-study {inset:6px 6px 6px auto;max-height:none;width:min(380px,60%);overscroll-behavior:contain}
@@ -110,19 +109,19 @@
 #app-root .movie-status {margin:6px 2px;font-size:12px}
 #app-root #movie-screen:not(.mobile-full) {margin-top:8px}
 #app-root .media-hub[data-mode=movie] #media-content {padding-top:22px}
-#app-root .player-speaker {touch-action:manipulation;user-select:none;-webkit-touch-callout:none}
-#app-root .player-volume {
-  position:fixed;inset:auto;margin:0;width:min(290px,calc(100vw - 16px));max-width:none;
-  background:var(--bg-card);color:var(--text-main);border:1px solid var(--movie-border);
-  border-radius:18px;padding:6px 12px 6px 6px;box-shadow:0 8px 30px #02061740
+
+#app-root .phone-player .player-volume {
+  width:min(112px,100%);display:flex;align-items:center;min-width:0
 }
-#app-root .player-volume[open] {display:flex;align-items:center;gap:8px}
-#app-root .player-volume::backdrop {background:transparent}
-#app-root .player-volume button {width:44px;height:44px;flex:none;background:var(--bg-subtle);border:none;border-radius:12px}
-#app-root .player-volume svg {width:21px;height:21px}
-#app-root .player-volume input {display:block;flex:1;min-width:0;height:44px;touch-action:none}
-#app-root .player-volume output {width:4ch;text-align:right;font-size:13px;font-variant-numeric:tabular-nums;font-weight:750}
-@media(prefers-reduced-motion:no-preference){
-  .player-volume[open] {animation:volume-show .18s ease-out}
-  @keyframes volume-show {from{opacity:0;transform:translateY(6px)}}
+#app-root .phone-player .player-volume button {flex:none;width:36px;height:44px;margin:0}
+#app-root .phone-player .player-volume svg {width:19px;height:19px}
+#app-root .phone-player .player-volume input {
+  appearance:none;display:block;min-width:0;flex:1;height:40px;margin:0;touch-action:none;background:transparent
 }
+#app-root .player-volume input::-webkit-slider-runnable-track {
+  height:4px;border-radius:5px;background:linear-gradient(to right,#f59e0b var(--level),#94a3b877 var(--level))
+}
+#app-root .player-volume input::-webkit-slider-thumb {
+  appearance:none;width:12px;height:12px;margin-top:-4px;border-radius:50%;background:#f59e0b
+}
+#app-root .mobile-full .player-volume {flex:0 1 112px;min-width:80px}

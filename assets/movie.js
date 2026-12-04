@@ -426,7 +426,7 @@ const moviePlayer = (() => {
       if (localSubs.has(film.id)) options.push(new Option(localSubs.get(film.id).name,'local'));
       tracks.replaceChildren(...options);
       const preferred = bookmarks.get(film.id)?.track;
-      const fallback = film.name.startsWith('TV - ') && film.defaultTrack ? film.defaultTrack : film.wordChunk ? 'words' : film.defaultTrack;
+      const fallback = (film.recordingId || film.tvRecording || film.name.startsWith('TV - ')) && film.defaultTrack ? film.defaultTrack : film.wordChunk ? 'words' : film.defaultTrack;
       if (options.some(o => !o.disabled && o.value === preferred)) tracks.value = preferred;
       else if (options.some(o => !o.disabled && o.value === fallback)) tracks.value = fallback;
       tracks.disabled = !options.length;
