@@ -88,10 +88,13 @@ class MainActivity : Activity() {
             mediaPlaybackRequiresUserGesture = false
             allowFileAccess = false
         }
+        android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
+        web.settings.setGeolocationEnabled(false)
+        web.settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
                 if (r.url.toString() == origin) return false
-                if (r.isForMainFrame && r.url.scheme == "https")
+                if (r.isForMainFrame && r.hasGesture() && r.url.scheme == "https")
                     startActivity(Intent(Intent.ACTION_VIEW, r.url))
                 return true
             }
@@ -102,8 +105,10 @@ class MainActivity : Activity() {
 
                 return try {
                     if (name.isEmpty() || name == "index.html") {
+                        val nonce = java.util.UUID.randomUUID().toString()
                         val page = assets.open("index.html").bufferedReader().use { it.readText() }
-                            .replace("</head>", "<script>window.androidBase='${link.base}';window.androidNight=${systemDark()}</script><script src='android.js'></script><script src='phone-ui.js'></script><link rel='stylesheet' href='android.css'></head>")
+                            .replace("script-src 'self';", "script-src 'self' 'nonce-$nonce';")
+                            .replace("</head>", "<script nonce='$nonce'>window.androidBase='${link.base}';window.androidNight=${systemDark()}</script><script src='android.js'></script><script src='phone-ui.js'></script><link rel='stylesheet' href='android.css'></head>")
                         WebResourceResponse("text/html", "UTF-8", page.byteInputStream())
                     } else {
                         val mime = when (name.substringAfterLast('.')) {

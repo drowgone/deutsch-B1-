@@ -508,7 +508,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Host") not in {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}:
             return self.send_error(403)
         origin = self.headers.get("Origin")
-        if origin and origin not in {"null", f"http://localhost:{PORT}", f"http://127.0.0.1:{PORT}"}:
+        if (origin and origin != "http://" + self.headers["Host"]) or (
+                not self.mobile and self.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}):
             return self.send_error(403)
         path = unquote(urlsplit(self.path).path)
         thumbnail = re.fullmatch(r"/api/(movies|movie-trash)/([0-9a-f]{32})/thumbnail", path)
@@ -889,8 +890,13 @@ class Handler(BaseHTTPRequestHandler):
                     pass
 
     def end_headers(self):
-        if self.headers.get("Origin") == "null":
-            self.send_header("Access-Control-Allow-Origin", "null")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Permissions-Policy", "camera=(), geolocation=(), microphone=(self)")
+        if self.path.startswith(("/api/", "/media/")):
+            self.send_header("Cache-Control", "private, no-store")
         super().end_headers()
 
     def log_message(self, *args):

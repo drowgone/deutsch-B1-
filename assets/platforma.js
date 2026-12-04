@@ -4004,6 +4004,14 @@
     }
 
     // --- VIEW 2: DAILY LESSONS (SCALABLE TO 500+ LESSONS + DEEP DETAILS) ---
+    document.addEventListener("click", event => {
+      const button = event.target.closest?.("[data-load-lesson-video]");
+      const template = button?.nextElementSibling;
+      if (!event.isTrusted || !(template instanceof HTMLTemplateElement)) return;
+      button.replaceWith(template.content.cloneNode(true));
+      template.remove();
+    });
+
     function renderLessonVideo(lesson) {
       const video = normalizeLessonVideo(lesson.video);
       if (!video) return "";
@@ -4012,14 +4020,15 @@
       // A file URL never supplies a Referer to YouTube. Host that iframe on the local server.
       const playerUrl = location.protocol === "file:"
         ? "http://127.0.0.1:8743/assets/lesson-youtube.html?v=" + id
-        : "https://www.youtube.com/embed/" + id;
+        : "https://www.youtube-nocookie.com/embed/" + id;
       return `<section class="lesson-video" aria-labelledby="lesson-video-title">
         <h3 id="lesson-video-title" class="text-base font-extrabold text-slate-900">${esc(title)}</h3>
         ${video.channel ? `<p class="text-xs font-semibold text-slate-600">${esc(video.channel)}</p>` : ""}
         ${video.description ? `<p class="text-sm text-slate-700">${esc(video.description)}</p>` : ""}
-        <iframe src="${playerUrl}" title="${esc(title)}"
+        <button type="button" data-load-lesson-video class="rounded-xl px-4 py-2 bg-amber-500 text-slate-950 font-bold">YouTube videosini yuklash</button>
+        <template><iframe src="${playerUrl}" title="${esc(title)}"
           loading="lazy" referrerpolicy="strict-origin-when-cross-origin"
-          allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>
+          allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></template>
         <a class="text-sm font-bold text-amber-700 hover:underline" href="${video.url}" target="_blank" rel="noopener noreferrer">YouTube’da ochish ↗</a>
       </section>`;
     }

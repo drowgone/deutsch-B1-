@@ -51,6 +51,12 @@ Ekranga tegish ovozni o‘chiradi yoki yoqadi. **Jonli efirga qaytish** tugmasi 
 - Telefonning bosh ekraniga yoki boshqa ilovaga o‘tsangiz, Android efirni **Picture-in-Picture** oynasida davom ettiradi. Buning uchun Android sozlamalarida Deutsch B1 ilovasiga shu ruxsatni bering. Oynani yopish yozishni tugatadi.
 - Kanal almashishi yoki efir uzilishi yozuvni tugatishi mumkin. Ilova majburan yopilsa, qayta ochilganda telefonda saqlangan qismlar yuboriladi.
 
+### Maxfiylik va yangilash
+
+Android 2.2 juftlash ma’lumotlarini Android Keystore kaliti bilan shifrlaydi. Ilova yangilanganda avvalgi juftlik avtomatik ko‘chiriladi. Juftlangan telefonda yangi imzolangan `android/DeutschB1.apk` faylini mavjud ilova ustidan o‘rnating. Ilovani o‘chirish mahalliy yozuvlarni yo‘qotishi mumkin.
+
+Platformani `./start.sh` bilan oching. HTML faylini bevosita ochgan sahifaga server profil va videolarni bermaydi. Darsdagi YouTube videosi faqat tugma bosilganda yuklanadi. TV, YouTube va onlayn tarjima xizmatlari ularga yuborilgan so‘rovlar hamda IP manzilni ko‘rishi mumkin. Kompyuterdagi profil, media va zaxiralarni himoyalash uchun diskni shifrlang.
+
 ### Birinchi ulanish
 
 1. Kompyuter va telefonni bir xil ishonchli Wi-Fi tarmog‘iga yoki telefon hotspotiga ulang. Platformadagi **Wi-Fi** belgisini bosing. Telefon juftlanmagan bo‘lsa, QR kodni telefon kamerasi bilan skanerlang. **DeutschB1.apk** faylini yuklab, Android o‘rnatish oynasida tasdiqlang. Ilova allaqachon o‘rnatilgan bo‘lsa, bu bosqichni o‘tkazing. Kompyuterda **Telefon ulash**ni bosing.

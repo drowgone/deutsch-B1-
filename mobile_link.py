@@ -1,4 +1,5 @@
 """Opt-in, certificate-pinned LAN access to the shared library."""
+from functools import lru_cache
 import hashlib
 import hmac
 import ipaddress
@@ -29,6 +30,7 @@ expires = 0
 candidate = None
 devices = dict(list(json.loads((PAIR / "devices.json").read_text()).items())[:1]) if (PAIR / "devices.json").exists() else {}
 last_seen = {}
+connections = set()
 fingerprint = ""
 
 
@@ -58,10 +60,30 @@ def local_network(ip):
     raise OSError("No private LAN")
 
 
+@lru_cache(maxsize=16)
+def interface_network(ip, epoch):
+    return local_network(ip)
+
+
+def same_lan(address, local=None):
+    try:
+        peer = ipaddress.ip_address(address)
+        if not any(peer in block for block in PRIVATE):
+            return False
+        if not local:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as route:
+                route.connect((address, PORT))
+                local = route.getsockname()[0]
+        return peer in interface_network(local, int(time.monotonic() // 5))
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return False
+
+
 def offer_download(ip):
     global download
     if devices or not APK.is_file():
         return
+    checksum = hashlib.sha256(APK.read_bytes()).hexdigest()
     net = local_network(ip)
     path = "/" + secrets.token_urlsafe(24) + "/DeutschB1.apk"
 
@@ -101,7 +123,7 @@ def offer_download(ip):
 
     server = ThreadingHTTPServer((ip, 0), Install)
     authority = f"{ip}:{server.server_port}"
-    offer = download = {"url": "http://" + authority + path, "until": time.monotonic()+300}
+    offer = download = {"sha256": checksum, "url": "http://" + authority + path, "until": time.monotonic()+300}
 
     def serve():
         with server:
@@ -116,6 +138,7 @@ def save_devices(value):
     global devices
     tmp = PAIR / "devices.tmp"
     tmp.write_text(json.dumps(value))
+    tmp.chmod(0o600)
     tmp.replace(PAIR / "devices.json")
     devices = value
 
@@ -153,6 +176,12 @@ def desktop(req):
             elif action == "revoke":
                 save_devices({k: v for k, v in devices.items() if k != data["id"]})
                 last_seen.pop(data["id"], None)
+                if not devices:
+                    for conn in connections:
+                        try:
+                            conn.shutdown(socket.SHUT_RDWR)
+                        except OSError:
+                            pass
             known = dict(devices)
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
                 try:
@@ -166,7 +195,7 @@ def desktop(req):
                 except (OSError, subprocess.SubprocessError):
                     download = None
             url = download["url"] if download and now < download["until"] and not devices else ""
-            reply = json.dumps(dict(download=url, seconds=max(0, int(expires-now)), devices=known, ip=ip,
+            reply = json.dumps(dict(download=url, sha256=download["sha256"] if url else "", seconds=max(0, int(expires-now)), devices=known, ip=ip,
                                     connected=any(now-last_seen.get(k, -100) < 15 for k in known),
                                     candidate=candidate if now < expires else None)).encode()
         req.send_response(200)
@@ -184,12 +213,19 @@ def desktop(req):
 def authorized(token):
     if not re.fullmatch("[0-9a-f]{64}", token):
         return False
-    return bool(devices) and hmac.compare_digest(hashlib.sha256(token.encode()).hexdigest(), next(iter(devices)))
+    identity = next(iter(devices), "")
+    return hmac.compare_digest(hashlib.sha256(token.encode()).hexdigest(), identity)
 
 
 def discovery_reply(data, address):
     global candidate
-    if data in (b"Deutsch-B1?", ("Deutsch-B1?" + fingerprint).encode()):
+    probe = re.fullmatch(rb"B1-find ([0-9a-f]{32}) ([0-9a-f]{64})", data)
+    if probe and devices:
+        expected = hmac.new(fingerprint.encode(), probe[1], hashlib.sha256).hexdigest().encode()
+        if hmac.compare_digest(expected, probe[2]):
+            return b"Deutsch-B1!"
+    # Older paired apps use the exact certificate fingerprint.
+    if devices and fingerprint and data == ("Deutsch-B1?" + fingerprint).encode():
         return b"Deutsch-B1!"
     if len(data) != 1400 or not data.startswith(b"B1-pair "):
         return
@@ -215,7 +251,7 @@ def discover():
         ready.set()
         while True:
             data, addr = s.recvfrom(1500)
-            if ipaddress.ip_address(addr[0]).is_private:
+            if same_lan(addr[0]):
                 response = discovery_reply(data, addr[0])
                 if response:
                     try:
@@ -230,6 +266,7 @@ def listen(handler, desktop_port):
         time.sleep(0.5)
     with lock:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.load_cert_chain(PAIR / "cert", PAIR / "key")
         fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert((PAIR / "cert").read_text())).hexdigest()
 
@@ -243,25 +280,45 @@ def listen(handler, desktop_port):
                 return self.send_error(403)
             identity = hashlib.sha256(self.headers["X-Deutsch-Link"].encode()).hexdigest()
             with lock:
+                if identity not in devices:
+                    return self.send_error(403)
+                connections.add(self.connection)
                 last_seen[identity] = time.monotonic()
             host = f"127.0.0.1:{desktop_port}"
             del self.headers["Host"], self.headers["Origin"]
             self.headers["Host"] = host
             self.headers["Origin"] = "http://" + host
-            super().serve(body)
+            try:
+                super().serve(body)
+            finally:
+                with lock:
+                    connections.discard(self.connection)
 
     class LAN(ThreadingHTTPServer):
+        slots = threading.BoundedSemaphore(24)
+
+        def process_request(self, request, address):
+            if not self.slots.acquire(blocking=False):
+                return self.shutdown_request(request)
+            try:
+                super().process_request(request, address)
+            except Exception:
+                self.slots.release()
+                raise
+
         def verify_request(self, request, address):
-            return ipaddress.ip_address(address[0]).is_private
+            return same_lan(address[0], request.getsockname()[0])
 
         def process_request_thread(self, request, address):
             try:
-                request.settimeout(15)
+                request.settimeout(5)
                 with context.wrap_socket(request, server_side=True) as client:
                     client.settimeout(90)
                     self.finish_request(client, address)
             except OSError:
                 pass
+            finally:
+                self.slots.release()
 
     with LAN(("", PORT), Mobile) as server:
         threading.Thread(target=discover, daemon=True).start()

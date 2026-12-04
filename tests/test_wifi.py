@@ -32,7 +32,7 @@ class PairingTests(unittest.TestCase):
             self.assertFalse(link.authorized(secret))
 
     def test_discovery_targets_paired_host(self):
-        with patch.object(link, "fingerprint", "ff"*32):
+        with patch.multiple(link, fingerprint="ff"*32, devices={"paired":"Phone"}):
             self.assertIsNone(link.discovery_reply(b"Deutsch-B1?" + b"00"*32, "192.168.0.2"))
             self.assertEqual(link.discovery_reply(b"Deutsch-B1?" + b"ff"*32, "192.168.0.2"), b"Deutsch-B1!")
         self.assertIsNone(link.ALLOWED.fullmatch("/api/pair"))
@@ -68,3 +68,17 @@ class PairingTests(unittest.TestCase):
         with patch.multiple(link, devices={"first":"Phone"}, candidate=None,
                             expires=time.monotonic()+120):
             self.assertIsNone(link.discovery_reply(request,"192.168.0.2"))
+
+    def test_local_network_boundary(self):
+        import ipaddress
+        with patch.object(link, "interface_network", return_value=ipaddress.ip_network("192.168.1.0/24")):
+            self.assertTrue(link.same_lan("192.168.1.5","192.168.1.9"))
+            self.assertFalse(link.same_lan("192.168.2.5","192.168.1.9"))
+
+    def test_private_reconnection(self):
+        import hmac
+        nonce = b"f"*32
+        with patch.multiple(link, fingerprint="ab"*32, devices={"paired":"Phone"}):
+            tag = hmac.new(link.fingerprint.encode(),nonce,hashlib.sha256).hexdigest().encode()
+            self.assertEqual(link.discovery_reply(b"B1-find "+nonce+b" "+tag,"192.168.1.5"),b"Deutsch-B1!")
+            self.assertIsNone(link.discovery_reply(b"Deutsch-B1?","192.168.1.5"))

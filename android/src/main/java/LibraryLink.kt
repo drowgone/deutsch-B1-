@@ -48,7 +48,38 @@ class LibraryLink private constructor(private val context: Context) {
         }
     }
     private val pairing = File(files, "pair.json")
-    @Volatile private var paired = runCatching { Peer(JSONObject(pairing.readText())) }.getOrNull()
+    private fun wrappingKey(): javax.crypto.SecretKey {
+        val alias = "deutsch-b1-device"
+        val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (keys.getKey(alias, null) as? javax.crypto.SecretKey)?.let { return it }
+        val generator = javax.crypto.KeyGenerator.getInstance("AES", "AndroidKeyStore")
+        generator.init(android.security.keystore.KeyGenParameterSpec.Builder(alias,
+            android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or
+            android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes("GCM").setEncryptionPaddings("NoPadding").build())
+        return generator.generateKey()
+    }
+
+    private fun savePeer(peer: Peer) {
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, wrappingKey())
+        val sealed = cipher.doFinal(peer.config.toString().toByteArray())
+        val bytes = JSONObject().put("iv", java.util.Base64.getEncoder().encodeToString(cipher.iv))
+            .put("sealed", java.util.Base64.getEncoder().encodeToString(sealed)).toString().toByteArray()
+        store(pairing, bytes.inputStream(), bytes.size.toLong())
+    }
+
+    @Synchronized private fun loadPeer(): Peer {
+        val stored = JSONObject(pairing.readText())
+        if (!stored.has("sealed")) return Peer(stored).also { savePeer(it) }
+        val decode = java.util.Base64.getDecoder()
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.DECRYPT_MODE, wrappingKey(),
+            javax.crypto.spec.GCMParameterSpec(128, decode.decode(stored.getString("iv"))))
+        return Peer(JSONObject(String(cipher.doFinal(decode.decode(stored.getString("sealed"))))))
+    }
+
+    @Volatile private var paired = runCatching { loadPeer() }.getOrNull()
     private var candidate: Peer? = null
     private var expires = 0L
     private fun hex(value: ByteArray) = value.joinToString("") { "%02x".format(it) }
@@ -91,8 +122,7 @@ class LibraryLink private constructor(private val context: Context) {
         check(SystemClock.elapsedRealtime() < expires && peer.config.getString("code") == data.getString("code"))
         val conn = remote("/api/movies", "HEAD", emptyMap(), null, 0, peer)
         try { check(conn.responseCode == 200) } finally { conn.disconnect() }
-        val bytes = peer.config.toString().toByteArray()
-        store(pairing,bytes.inputStream(),bytes.size.toLong())
+        savePeer(peer)
         host = peer.config.getString("host")
         paired = peer
         candidate = null
@@ -147,7 +177,11 @@ class LibraryLink private constructor(private val context: Context) {
             DatagramSocket().use { s ->
                 s.broadcast = true
                 s.soTimeout = 900
-                val request = ("Deutsch-B1?" + digest(checkNotNull(paired).cert.encoded)).toByteArray()
+                val nonce = UUID.randomUUID().toString().replace("-", "")
+                val key = digest(checkNotNull(paired).cert.encoded).toByteArray()
+                val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+                mac.init(javax.crypto.spec.SecretKeySpec(key, "HmacSHA256"))
+                val request = "B1-find $nonce ${hex(mac.doFinal(nonce.toByteArray()))}".toByteArray()
                 broadcast(s, request)
                 val reply = DatagramPacket(ByteArray(32), 32)
                 s.receive(reply)
@@ -160,7 +194,7 @@ class LibraryLink private constructor(private val context: Context) {
     private fun remote(path: String, method: String, headers: Map<String,String>,
                        input: InputStream?, size: Long, enrolling: Peer? = null): HttpsURLConnection {
         check(wifi())
-        val peer = enrolling ?: paired ?: Peer(JSONObject(pairing.readText())).also { paired = it }
+        val peer = enrolling ?: paired ?: loadPeer().also { paired = it }
         val config = peer.config
         val address = if (enrolling != null) config.getString("host") else host ?: config.getString("host")
         val conn = URL("https://$address:8744$path").openConnection(Proxy.NO_PROXY) as HttpsURLConnection
@@ -300,7 +334,8 @@ class LibraryLink private constructor(private val context: Context) {
             headers[h.substringBefore(':').lowercase()] = h.substringAfter(':').trim()
         }
         val origin = "http://127.0.0.1:8743"
-        if (headers["origin"] != null && headers["origin"] != origin) return
+        if (headers["host"] != "127.0.0.1:${server.localPort}") return
+        if ((method == "POST" || headers["origin"] != null) && headers["origin"] != origin) return
         var sent = false
         fun respond(code: Int, extra: String = "") {
             sent = true

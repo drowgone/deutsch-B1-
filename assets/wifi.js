@@ -8,6 +8,7 @@ function openWifi(){
     <p data-info></p>
     <figure data-install hidden><img alt="Android ilovasini yuklash QR kodi">
       <figcaption>Telefon kamerasi bilan skanerlang va Deutsch B1 ilovasini o‘rnating. Kod 5 daqiqa amal qiladi. Keyin «Telefon ulash»ni bosing.</figcaption>
+      <details data-checksum hidden><summary>APK faylini tekshirish · SHA-256</summary><small style="overflow-wrap:anywhere"></small></details>
     </figure>
     <details hidden><summary>IP manzilini qo‘lda kiritish</summary><input aria-label="Kompyuter IP manzili" inputmode="decimal" placeholder="192.168.…"></details>
     <strong data-code hidden></strong>
@@ -18,26 +19,14 @@ function openWifi(){
   const q=s=>panel.querySelector(s), btn=q('[data-action-wifi]'), info=q('[data-info]'), status=q('[role=status]'), code=q('[data-code]');
   let action=phone?'search':'open',current,timer,windowOpen=false,busy=false,deviceList='';
   info.textContent=phone?'Kompyuterda Wi-Fi → Telefon ulashni bosing. Ikkala qurilma bir tarmoqda bo‘lsin.':'Kompyuter va telefonni bir Wi-Fi tarmog‘iga yoki telefon hotspotiga ulang.';
-  q('details').hidden=!phone;
+  q('details:not([data-checksum])').hidden=!phone;
   btn.textContent=phone?'Kompyuterni topish':'Telefon ulash';
   const api=async data=>{
     const response=await fetch(phone?androidBase+'/pair':'/api/pair',{method:'POST',
       headers:{'X-Deutsch-Profile':'1','Content-Type':'application/json'},body:JSON.stringify(data),
       signal:AbortSignal.timeout(9000)});
     if(!response.ok)throw Error();
-    const result=await response.json();
-    // An older server may still be finishing a film during an upgrade.
-    if(!phone && !('download' in result) && !Object.keys(result.devices).length){
-      try{
-        const op=['install','revoke'].includes(data.action)?'install':data.action==='close'?'close':'status';
-        const bridge=await fetch('http://127.0.0.1:18745/'+op,{method:'POST',redirect:'error',signal:AbortSignal.timeout(1800)});
-        if(bridge.ok){
-          const url=await bridge.text();
-          if(!url || (new URL(url).hostname===result.ip && /^http:\/\/[0-9.]+:\d+\/[\w-]{32}\/DeutschB1\.apk$/.test(url)))result.download=url;
-        }
-      }catch{}
-    }
-    return result;
+    return response.json();
   };
   function compare(value){
     code.hidden=false;code.textContent=value.match(/.{4}/g).join(' ');
@@ -58,7 +47,7 @@ function openWifi(){
       }
       if(phone){
         if(task==='search'){
-          current=r;action='confirm';compare(r.code);q('details').hidden=true;
+          current=r;action='confirm';compare(r.code);q('details:not([data-checksum])').hidden=true;
           status.textContent='Kompyuter · '+r.ip;
         }else{
           panel.close();showToast('Wi-Fi ulandi.','success');checkLink();profileSync.libraryPoll();
@@ -80,6 +69,8 @@ function openWifi(){
       const paired=Object.keys(r.devices).length>0, qr=q('[data-install]');
       btn.hidden=paired;
       if(paired)info.textContent='Bitta telefon juftlangan. Boshqasini ulash uchun avval shu telefonni uzing.';
+      q('[data-checksum]').hidden=!r.sha256;
+      q('[data-checksum] small').textContent=r.sha256||'';
       qr.hidden=paired || !r.download || windowOpen;
       if(!qr.hidden && qr.dataset.url!==r.download){
         const {default:qrcode}=await import('./qr-code.js');
