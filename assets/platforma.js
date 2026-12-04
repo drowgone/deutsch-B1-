@@ -7928,7 +7928,7 @@
       input.disabled = true;
       try {
         const profile = await readBackup(file);
-        if (!confirm('Joriy profil «' + file.name + '» nusxasidagi holatga almashtirilsinmi?')) return;
+        if (!await (window.androidConfirm || window.confirm.bind(window))('Joriy profil «' + file.name + '» nusxasidagi holatga almashtirilsinmi?')) return;
         const restored = profileSync.available ? await profileSync.importProfile(profile) : profile;
         replacingProfile = true;
         clearTimeout(focusTick); clearTimeout(saveTimer); clearTimeout(workspaceTimer);

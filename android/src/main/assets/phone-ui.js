@@ -1,4 +1,88 @@
 (() => {
+  window.androidConfirm=message=>new Promise(resolve=>{
+    const sheet=element('dialog','phone-sheet voice-sheet',`
+      <header><strong>Zaxirani tiklash</strong></header><p style="overflow-wrap:anywhere"></p>
+      <div><button autofocus>Bekor qilish</button><button data-save>Tiklash</button></div>`);
+    sheet.setAttribute('aria-label','Zaxirani tiklash');
+    sheet.querySelector('p').textContent=message;
+    sheet.querySelector('button').onclick=()=>sheet.close();
+    sheet.querySelector('[data-save]').onclick=()=>sheet.close('yes');
+    sheet.onclose=()=>{resolve(sheet.returnValue==='yes');sheet.remove();};
+    document.body.append(sheet);sheet.showModal();
+  });
+  let previewSerial=0;
+  function openVoices(){
+    stopGermanSpeech();
+    const send=(action,data={})=>prompt('deutsch-android',JSON.stringify({action,...data}));
+    const {items,saved}=JSON.parse(send('voices'));
+    let choice=items.find(v=>v.id===saved)||items.find(v=>!v.net);
+    let online=choice?.net??!items.some(v=>!v.net), active, timeout;
+    const sheet=element('dialog','phone-sheet voice-sheet',`
+      <header><strong id="voice-heading">Nemischa ovoz</strong><button data-close aria-label="Yopish">✕</button></header>
+      <div class="voice-modes"><button>Oflayn</button><button>Onlayn</button></div>
+      <p></p><section aria-label="Ovoz namunalari"></section>
+      <small role="status"></small>
+      <div class="voice-actions"><button data-install>Ovoz o‘rnatish</button><button data-save>Saqlash</button></div>`);
+    sheet.setAttribute('aria-labelledby','voice-heading');
+    const q=s=>sheet.querySelector(s),status=q('small'),list=q('section');
+    function stop(){
+      clearTimeout(timeout);
+      if(active){
+        send('cancel-preview');
+        active.lastChild.textContent='▶';
+        active=null;
+      }
+      status.textContent='Namunani tinglash uchun ovozni bosing.';
+    }
+    window.voiceEvent=(id,event)=>{
+      if(!active||id!=='sample-'+previewSerial)return;
+      if(event==='playing'){
+        clearTimeout(timeout);
+        active.lastChild.textContent='■';
+        status.textContent='Namuna ijro etilmoqda';
+      }else{
+        stop();
+        if(event==='error')status.textContent='Ovoz ochilmadi. Ulanishni tekshiring yoki boshqa ovozni tanlang.';
+      }
+    };
+    function render(){
+      stop();
+      q('p').textContent=online?'Matn nutq xizmatiga yuboriladi. Birinchi namuna internet tezligiga bog‘liq.':'Matn telefonda o‘qiladi. Internet kerak emas.';
+      [...q('.voice-modes').children].forEach((b,i)=>{
+        b.setAttribute('aria-pressed',String(online===!!i));
+        b.onclick=()=>{online=!!i;render();};
+      });
+      list.replaceChildren();
+      q('[data-save]').disabled=!choice||choice.net!==online;
+      items.filter(v=>v.net===online).forEach((v,i)=>{
+        const b=element('button','voice-row','<span></span><b></b><span aria-hidden="true">▶</span>');
+        b.firstChild.textContent=v.id.endsWith('-language')?'Standart':'Ovoz '+(i+1);
+        b.children[1].textContent=v.id.match(/-x-([a-z]+)-/i)?.[1].toUpperCase()||'';
+        b.setAttribute('aria-pressed',String(v===choice));
+        b.onclick=()=>{
+          const cancel=active===b;
+          stop();
+          if(cancel)return;
+          choice=v;active=b;
+          for(const row of list.children)row.setAttribute('aria-pressed',String(row===b));
+          q('[data-save]').disabled=false;
+          b.lastChild.textContent='…';
+          status.textContent='Namuna tayyorlanmoqda…';
+          const id=++previewSerial;
+          timeout=setTimeout(()=>window.voiceEvent?.('sample-'+id,'error'),10000);
+          send('preview-voice',{id,name:v.id});
+        };
+        list.append(b);
+      });
+      if(!list.children.length)status.textContent='Bu rejimda ovoz topilmadi.';
+    }
+    q('[data-save]').onclick=()=>{stop();send('save-voice',{name:choice.id});sheet.close();};
+    q('[data-install]').onclick=()=>{stop();sheet.close();send('install-voices');};
+    q('[data-close]').onclick=()=>sheet.close();
+    sheet.onclose=()=>{stop();delete window.voiceEvent;sheet.remove();};
+    sheet.onclick=e=>{if(e.target===sheet && e.clientY<sheet.getBoundingClientRect().top)sheet.close();};
+    document.body.append(sheet);render();sheet.showModal();
+  }
   const tabs = [
     ['dashboard','Asosiy','house'], ['lessons','Darslar','book-open'],
     ['vocab','Lug‘at','languages'], ['practice','Kartalar','layers'],
@@ -35,10 +119,7 @@
     document.body.append(bottom);
     top.querySelector('strong').after(document.getElementById('focus-timer-dock'));
     top.querySelector('[data-search]').onclick=()=>document.getElementById('global-search-btn').click();
-    top.querySelector('[data-voices]').onclick=()=>{
-      stopGermanSpeech();
-      prompt('deutsch-android','{"action":"voices"}');
-    };
+    top.querySelector('[data-voices]').onclick=openVoices;
     top.querySelector('[data-theme]').onclick=()=>themeToggle.click();
     top.querySelector('[data-add]').onclick=()=>state.activeTab==='vocab'
       ? document.querySelector('#app-root [data-action=open-add-word]').click():androidLibrary();

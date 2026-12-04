@@ -17,7 +17,7 @@
     show:(title,body)=>send('notice',{title,body}),
     toggle(){
       if(!timerNoticesEnabled())send('notice-request');
-      else {workspace.timerNotifications=false;writeWorkspace();syncFocusTimer();}
+      else {send('clear-notice');workspace.timerNotifications=false;writeWorkspace();syncFocusTimer();}
     },
     result(allowed){
       this.allowed=allowed;workspace.timerNotifications=allowed;

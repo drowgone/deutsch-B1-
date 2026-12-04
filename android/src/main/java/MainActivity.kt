@@ -130,6 +130,7 @@ class MainActivity : Activity() {
                 if (url != origin || message != "deutsch-android") return false
                 val data = JSONObject(value)
                 when (data.optString("action")) {
+                    "clear-notice" -> getSystemService(NotificationManager::class.java).cancel(8)
                     "notice-status" -> {
                         result.confirm(noticesAllowed().toString())
                         return true
@@ -147,6 +148,9 @@ class MainActivity : Activity() {
                                 Intent(this@MainActivity, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
                             manager.notify(8, Notification.Builder(this@MainActivity, "focus")
                                 .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                                .setColor(Color.rgb(245,158,11))
+                                .setStyle(Notification.BigTextStyle().bigText(data.optString("body")))
                                 .setContentTitle(data.optString("title")).setContentText(data.optString("body"))
                                 .setContentIntent(open).setAutoCancel(true).build())
                         }
@@ -181,7 +185,24 @@ class MainActivity : Activity() {
                             theme()
                         }
                     }
-                    "voices" -> web.post { voicePicker() }
+                    "voices" -> {
+                        refreshVoices()
+                        val items=org.json.JSONArray()
+                        voices.forEach { items.put(JSONObject().put("id",it.name).put("net",it.isNetworkConnectionRequired)) }
+                        result.confirm(JSONObject().put("items",items).put("saved",voicePrefs.getString("voice",null)).toString())
+                        return true
+                    }
+                    "preview-voice" -> web.post { previewVoice(data.getString("name"),"sample-"+data.getInt("id")) }
+                    "cancel-preview" -> stopPreview()
+                    "save-voice" -> {
+                        stopPreview()
+                        val name=data.optString("name")
+                        if(voices.any { it.name==name })voicePrefs.edit().putString("voice",name).apply()
+                        chooseVoice()
+                    }
+                    "install-voices" -> runCatching {
+                        startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).setPackage(speech?.defaultEngine))
+                    }
                     "stop" -> speech?.stop()
                     "speak" -> {
                         val id = data.getInt("id").toString()
@@ -263,48 +284,72 @@ class MainActivity : Activity() {
         return options.any { engine.voice?.name == it.name || engine.setVoice(it) == TextToSpeech.SUCCESS }
     }
 
-    private fun voicePicker() {
-        val engine = speech ?: return
-        refreshVoices()
-        val list = voices
-        var selected = list.indexOfFirst { it.name == voicePrefs.getString("voice", null) }
-        if (selected < 0) selected = list.indexOfFirst { !it.isNetworkConnectionRequired }
-        val names = list.mapIndexed { index, voice ->
-            val mode = if (voice.isNetworkConnectionRequired) "Onlayn" else "Oflayn"
-            val label = Regex("-x-([a-z]+)-").find(voice.name)?.groupValues?.get(1)?.uppercase()
-                ?: if (voice.name.endsWith("-language")) "Standart" else "Ovoz ${index+1}"
-            "$mode · $label"
-        }.toTypedArray()
-        val dialog = android.app.AlertDialog.Builder(this)
-            .setCustomTitle(android.widget.TextView(this).apply {
-                text = if(list.isEmpty()) "Nemischa ovoz o‘rnating" else
-                    "Ovozni bosib tinglang\nOnlayn ovoz matnni nutq xizmatiga yuboradi."
-                textSize = 16f
-                val pad = (18 * resources.displayMetrics.density).toInt()
-                setPadding(pad,pad,pad,pad)
-            })
-            .setSingleChoiceItems(names, selected) { _, i ->
-                selected = i
-                engine.stop()
-                if (chooseVoice(list[i].name) && engine.voice?.name == list[i].name) {
-                    engine.setSpeechRate(1f)
-                    engine.speak("Guten Morgen! Heute lerne ich Deutsch. Das Haus ist schön.",
-                        TextToSpeech.QUEUE_FLUSH, null, "-1")
-                } else android.widget.Toast.makeText(this,"Ovoz hozir mavjud emas.",android.widget.Toast.LENGTH_SHORT).show()
-            }
-            .setPositiveButton("Saqlash") { _, _ ->
-                list.getOrNull(selected)?.let { voicePrefs.edit().putString("voice", it.name).apply() }
-            }
-            .setNegativeButton("Bekor", null)
-            .setNeutralButton("O‘rnatish") { _, _ ->
-                runCatching { startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).setPackage(engine.defaultEngine)) }
-            }.create()
-        dialog.setOnDismissListener { engine.stop(); chooseVoice() }
-        dialog.show()
+    private var previewId: String? = null
+    private var previewFile: java.io.File? = null
+    private var pendingSample: java.io.File? = null
+    private var player: android.media.MediaPlayer? = null
 
+    private fun stopPreview() {
+        if (previewId == null) return
+        previewId = null
+        speech?.stop()
+        player?.release()
+        player = null
+        pendingSample?.delete()
+        pendingSample = null
+    }
+
+    private fun sampleEvent(id: String, event: String) {
+        if (id != previewId || isDestroyed) return
+        web.evaluateJavascript("window.voiceEvent?.(${JSONObject.quote(id)},'$event')", null)
+        if (event != "playing") stopPreview()
+    }
+
+    private fun playSample(id: String) {
+        runCatching {
+            val file = checkNotNull(previewFile)
+            pendingSample?.let { check(it.length()>44 && it.renameTo(file)); pendingSample=null }
+            val p = android.media.MediaPlayer()
+            player = p
+            p.setDataSource(file.path)
+            p.setOnPreparedListener { if (previewId==id) { it.start(); sampleEvent(id,"playing") } }
+            p.setOnCompletionListener { sampleEvent(id,"done") }
+            p.setOnErrorListener { _,_,_ -> file.delete(); sampleEvent(id,"error"); true }
+            p.prepareAsync()
+        }.onFailure { sampleEvent(id,"error") }
+    }
+
+    private fun previewVoice(name:String, id:String) {
+        stopPreview()
+        previewId=id
+        runCatching {
+            val engine=checkNotNull(speech)
+            require(voices.any { it.name==name })
+            val key=java.util.UUID.nameUUIDFromBytes((engine.defaultEngine+":"+name).toByteArray())
+            val file=java.io.File(cacheDir,"voice-v1-$key.wav")
+            previewFile=file
+            if(file.length()>44 && System.currentTimeMillis()-file.lastModified()<604800000L) {
+                playSample(id)
+            } else {
+                check(chooseVoice(name) && engine.voice?.name==name)
+                engine.setSpeechRate(1f)
+                val tmp=java.io.File.createTempFile("preview-", ".wav", cacheDir)
+                pendingSample=tmp
+                check(engine.synthesizeToFile("Guten Morgen! Wie geht es dir?",android.os.Bundle(),tmp,id)==TextToSpeech.SUCCESS)
+            }
+        }.onFailure { sampleEvent(id,"error") }
     }
 
     private fun speechEvent(id: String, event: String, offset: Int = 0) {
+        if (id.startsWith("sample-")) {
+            web.post {
+                if (!isDestroyed && previewId==id) {
+                    if(event=="end")playSample(id)
+                    if(event=="error")sampleEvent(id,"error")
+                }
+            }
+            return
+        }
         web.post { if (!isDestroyed) web.evaluateJavascript("androidSpeech($id,'$event',$offset)", null) }
     }
 
@@ -428,6 +473,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        previewId?.let { sampleEvent(it,"done") }
         val selector = if (recording) "video:not(.tv-console video)" else "video"
         web.evaluateJavascript("document.querySelectorAll('$selector').forEach(v=>v.pause());window.stopGermanSpeech?.();", null)
         speech?.stop()

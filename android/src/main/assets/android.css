@@ -249,3 +249,39 @@ body:has(#speech-captions:not([hidden])) #toast-container {bottom:calc(var(--tab
 .lesson-video .phone-lesson-player.movie-expanded iframe {width:100%;height:100%;max-height:none;aspect-ratio:auto;border:0;border-radius:0}
 .phone-lesson-player.movie-expanded > button {position:absolute;top:6px;right:max(6px,env(safe-area-inset-right));width:44px;background:#0f172acd}
 body:has(.phone-lesson-player.movie-expanded) {overflow:hidden}
+.voice-sheet[open] {height:auto;max-height:92dvh;grid-template-rows:auto auto auto minmax(50px,1fr) auto auto;padding-bottom:max(14px,env(safe-area-inset-bottom));overflow:auto}
+.voice-sheet .voice-modes {background:var(--bg-subtle);padding:4px;border-radius:14px;gap:4px}
+.voice-sheet button {min-height:42px;border-radius:10px;font-weight:700;font-size:.86rem}
+.voice-sheet > div button {flex:1;justify-content:center}
+.voice-sheet p,.voice-sheet small {font-size:.78rem;color:var(--text-muted);line-height:1.45}
+.voice-sheet section .voice-row {padding:10px 14px;border:1px solid var(--border-color);margin-bottom:5px}
+.voice-row b {margin-left:auto;font-size:.72rem;opacity:.7}
+.voice-row span:last-child {width:22px;text-align:center}
+.voice-sheet .voice-modes [aria-pressed=true],.voice-sheet [data-save] {background:#fbbf24;color:#0f172a}
+.voice-sheet section .voice-row[aria-pressed=true] {border-color:#d97706;background:#f59e0b22;color:var(--text-main)}
+.voice-sheet button:disabled {opacity:.5}
+
+/* Shared phone sheets, including older desktop dialogs. */
+dialog.voice-sheet[open] {display:flex;flex-direction:column;height:fit-content}
+.voice-sheet > :not(section) {flex:none}
+.voice-sheet section {min-height:48px}
+.voice-sheet section .voice-row {min-height:46px}
+body :is(#wifi-dialog,#android-library) {
+  margin:auto auto 0;width:min(100%,540px);max-width:100%;max-height:90dvh;
+  padding:16px 16px max(16px,env(safe-area-inset-bottom));border:1px solid var(--border-color);
+  border-radius:22px 22px 0 0;background:var(--bg-card);color:var(--text-main);overflow:auto;overscroll-behavior:contain
+}
+body :is(#wifi-dialog,#android-library) button {min-height:44px;min-width:44px;border-radius:12px}
+body div[id$="-modal"][role=dialog] {padding:0;align-items:flex-end;background:#02061788}
+body div[id$="-modal"][role=dialog] > div:first-child {
+  width:min(100%,540px);max-width:100%;max-height:92dvh;overflow:auto;overscroll-behavior:contain;
+  border-radius:22px 22px 0 0;background:var(--bg-card);color:var(--text-main);
+  padding-bottom:max(16px,env(safe-area-inset-bottom));border:1px solid var(--border-color)
+}
+body div[id$="-modal"][role=dialog] button {min-height:40px;border-radius:10px}
+body :is(#wifi-dialog,#android-library,div[id$="-modal"][role=dialog]) :is(input:not([type=checkbox]):not([type=radio]),select,textarea) {min-width:0;max-width:100%;font-size:16px}
+body #toast-container {left:12px;right:12px;margin-inline:auto;max-width:440px;align-items:stretch}
+body #toast-container .motion-toast {max-width:100%;overflow-wrap:anywhere;border-radius:14px}
+@media(prefers-reduced-motion:no-preference){
+  body :is(#wifi-dialog,#android-library)[open],body div[id$="-modal"][role=dialog]:not(.hidden)>div:first-child {animation:phone-up .22s ease-out}
+}
