@@ -34,6 +34,9 @@ internal class OfflineMovies(files: File, private val connect: (String,String,Ma
         return m.put("name", prefix + clock.replace('-',':')).put("tvRecording", true)
     }
     private fun recording(m:JSONObject)=m.optString("recordingId").ifEmpty { m.optString("name").substringAfterLast(" - ") }
+    @Volatile var catalogCount = -1
+        private set
+
     fun start(){
         worker.scheduleWithFixedDelay({connected=runCatching {
             val c=connect("/api/movies","GET",emptyMap())
@@ -46,6 +49,7 @@ internal class OfflineMovies(files: File, private val connect: (String,String,Ma
                     val tmp=File(root,"catalog.tmp")
                     tmp.writeText(text); check(tmp.renameTo(catalog))
                 }
+                catalogCount = items.size
             } finally { c.disconnect() }
         }.isSuccess},0,5,TimeUnit.SECONDS)
         download.scheduleWithFixedDelay({ if(connected)runCatching { sync() } },1,5,TimeUnit.SECONDS)

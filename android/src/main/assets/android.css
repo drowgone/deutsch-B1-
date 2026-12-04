@@ -361,3 +361,8 @@ html[data-phone-sauce-off] #tomato-liquid {display:none!important}
 .phone-widgets {grid-column:2;grid-row:1;align-self:start;display:flex;align-items:center;gap:5px;
   min-height:44px;padding:0 12px;border-left:1px solid var(--border-color);font-size:12px;font-weight:650}
 .phone-widgets svg {width:16px;height:16px}
+#phone-welcome summary {font-weight:700;cursor:pointer}
+#phone-welcome ol {list-style:decimal;padding-inline-start:1.4rem;margin-block:12px}
+#phone-welcome li {margin-block:7px}
+#phone-welcome progress {width:100%;height:8px;accent-color:#d97706}
+#phone-welcome [data-progress] {margin-top:16px}

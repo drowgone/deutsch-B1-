@@ -532,6 +532,29 @@ class Handler(BaseHTTPRequestHandler):
                 if self.mobile and query == "first-phone-profile":
                     source = (ROOT / "assets/base-lessons.js").read_text(encoding="utf-8")
                     profile["baseLessons"] = json.loads(source.removeprefix("window.desktopBaseLessons = ").strip().removesuffix(";"))
+                elif self.mobile and (query == "phone-import" or query.startswith("phone-lesson=")):
+                    source = (ROOT / "assets/base-lessons.js").read_text(encoding="utf-8")
+                    base = json.loads(source.removeprefix("window.desktopBaseLessons = ").strip().removesuffix(";"))
+                    state = profile.get("state", {})
+                    custom = state.pop("customLessons", [])
+                    entries = []
+                    digest = None
+                    requested = query.partition("=")[2]
+                    for kind, lessons in (("base", base), ("custom", custom)):
+                        for lesson in lessons:
+                            digest = hashlib.sha256(json.dumps(lesson, sort_keys=True).encode()).hexdigest()
+                            if requested == digest:
+                                break
+                            entries.append(dict(key=digest, kind=kind, id=lesson["id"], words=len(lesson.get("words", []))))
+                        else:
+                            continue
+                        break
+                    if requested:
+                        if requested != digest:
+                            return self.send_error(409)
+                        profile = lesson
+                    else:
+                        profile = dict(entries=entries, profile=profile)
                 elif query.startswith("library="):
                     profile = platform_profile.library(profile, query[8:])
                 elif query == "focus-timer":

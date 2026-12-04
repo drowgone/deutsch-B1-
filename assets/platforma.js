@@ -840,7 +840,7 @@
       const shared = await profileSync.start({...journal?.baseline,...local},journal,entry => persistBrowserValue(journalKey,entry),firstProfile);
       if(window.androidBase)shared.workspace=workspace;
       applySharedProfile(shared);
-      if (profileSync.available && shared.state) await persistImportRecovery(state);
+      if (profileSync.available && shared.state && await persistImportRecovery(state) && firstProfile) await idbSet("phone-first-import-v1",null);
       profileSync.activate(currentProfile());
       const removedImportCount = await removeAccidentalLesson13Import();
       if (removedImportCount) writeState();
