@@ -1522,6 +1522,7 @@
       const removedImportCount = await removeAccidentalLesson13Import();
       if (removedImportCount) writeState();
       restoreWorkspace();
+      if (window.androidNavigate) state.activeTab = localStorage.getItem('android-tab') === 'movie' ? 'movie' : 'practice';
       if (new URLSearchParams(location.search).has('movie') && (!workspace.activeTab || performance.getEntriesByType('navigation')[0]?.type === 'navigate')) state.activeTab = 'movie';
       rebuildFastSets();
       if (workspace.backupResume) {
@@ -1544,7 +1545,7 @@
       if (!workspace.ui) ui.wotdIndex = Math.floor(Math.random() * Math.max(1, getAllWords().length));
       render();
       finishInitialLoader();
-      activateAvatar();
+      if (!window.androidNavigate) activateAvatar();
       if (removedImportCount) {
         showToast(`${removedImportCount} ta xato import yozuvi lug‘atdan olib tashlandi.`, "success");
       }
@@ -3484,6 +3485,7 @@
     }
 
     function render({keepScroll = false} = {}) {
+      if (window.androidNavigate && !['practice','movie'].includes(state.activeTab)) state.activeTab='practice';
       studyStats.tick();
       capturePlace();
       clearAvatarPrank();

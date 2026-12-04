@@ -1,0 +1,6 @@
+#platform-header,.study-footer,#study-avatar,#avatar-world { display:none !important; }
+#app-root { padding:.75rem .65rem 1rem; }
+#app-root[data-motion-view=practice] > div > div:first-child { padding:.55rem; }
+#app-root [data-action=set-practice-mode] { padding:.52rem .64rem; }
+#app-root .practice-layout { margin-top:.7rem; }
+.media-hub:not([data-mode]) { min-height:calc(100dvh - 40px); }
