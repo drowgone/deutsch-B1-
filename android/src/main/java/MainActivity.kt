@@ -65,6 +65,21 @@ class MainActivity : Activity() {
         WebView.setWebContentsDebuggingEnabled(applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
         web = WebView(this)
         layout.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
+        var typing = false
+        layout.viewTreeObserver.addOnGlobalLayoutListener {
+            val insets = layout.rootWindowInsets
+            val open = if (android.os.Build.VERSION.SDK_INT >= 30) {
+                insets?.isVisible(android.view.WindowInsets.Type.ime()) == true
+            } else {
+                val bounds = android.graphics.Rect()
+                layout.getWindowVisibleDisplayFrame(bounds)
+                layout.rootView.height - bounds.bottom > 120 * resources.displayMetrics.density
+            }
+            if (typing != open) {
+                typing = open
+                web.evaluateJavascript("document.body?.classList.toggle('phone-typing',$open)", null)
+            }
+        }
         web.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -86,7 +101,7 @@ class MainActivity : Activity() {
                 return try {
                     if (name.isEmpty() || name == "index.html") {
                         val page = assets.open("index.html").bufferedReader().use { it.readText() }
-                            .replace("</head>", "<script>window.androidBase='${link.base}';window.androidNight=${systemDark()}</script><script src='android.js'></script><link rel='stylesheet' href='android.css'></head>")
+                            .replace("</head>", "<script>window.androidBase='${link.base}';window.androidNight=${systemDark()}</script><script src='android.js'></script><script src='phone-ui.js'></script><link rel='stylesheet' href='android.css'></head>")
                         WebResourceResponse("text/html", "UTF-8", page.byteInputStream())
                     } else {
                         val mime = when (name.substringAfterLast('.')) {

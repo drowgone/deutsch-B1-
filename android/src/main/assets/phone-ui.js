@@ -1,0 +1,222 @@
+(() => {
+  const tabs = [
+    ['dashboard','Asosiy','house'], ['lessons','Darslar','book-open'],
+    ['vocab','Lug‘at','languages'], ['practice','Kartalar','layers'],
+    ['movie','Media','clapperboard'], ['wifi','Aloqa','monitor']
+  ];
+  const study = {lessons:'Darslar', grammar:'Grammatika', goethe:'Goethe'};
+  const icon = name => '<i data-lucide="'+name+'" aria-hidden="true"></i>';
+  function element(tag, css, markup='') {
+    const el=document.createElement(tag);
+    el.className=css;
+    el.innerHTML=markup;
+    return el;
+  }
+  let summary=localStorage.getItem('android-summary')==='true';
+  let filtersOpen=false;
+  document.addEventListener('DOMContentLoaded',()=>{
+    const top=element('header','',`
+      <button data-nav="dashboard" class="phone-logo" aria-label="Bosh sahifa">DE</button>
+      <strong></strong>
+      <button data-search aria-label="Qidiruv">${icon('search')}</button>
+      <button data-theme aria-label="Rang rejimi">${icon('sun-moon')}</button>
+      <button data-add aria-label="Dars qo‘shish">${icon('plus')}</button>`);
+    top.id='phone-header';
+    const bottom=element('nav','',tabs.map(([id,name,i])=>`
+      <button ${id==='wifi'?'data-link-indicator aria-label="Kompyuterga ulanish"':'data-nav="'+id+'"'}><span>${icon(i)}</span><small>${name}</small></button>`).join(''));
+    bottom.id='phone-tabs';
+    bottom.setAttribute('aria-label','Asosiy bo‘limlar');
+    const sub=element('nav','phone-segment',Object.entries(study).map(([tab,name])=>
+      '<button data-nav="'+tab+'">'+name+'</button>').join(''));
+    sub.id='phone-study';
+    sub.setAttribute('aria-label','O‘quv bo‘limlari');
+    document.body.prepend(top,sub);
+    top.after(document.querySelector('.german-bar'));
+    document.body.append(bottom);
+    top.querySelector('strong').after(document.getElementById('focus-timer-dock'));
+    top.querySelector('[data-search]').onclick=()=>document.getElementById('global-search-btn').click();
+    top.querySelector('[data-theme]').onclick=()=>themeToggle.click();
+    top.querySelector('[data-add]').onclick=()=>state.activeTab==='vocab'
+      ? document.querySelector('#app-root [data-action=open-add-word]').click():androidLibrary();
+    bottom.lastElementChild.onclick=openWifi;
+    bottom.onclick=e=>{
+      if(e.target.closest('[data-nav]')?.dataset.nav===state.activeTab){
+        e.stopPropagation();
+        scrollToPageTop();
+      }
+    };
+    top.addEventListener('click',e=>{
+      if(e.target.closest('.focus-dock-time')){
+        summary=false;
+        localStorage.setItem('android-summary','false');
+        requestAnimationFrame(()=>document.querySelector('#app-root .focus-dashboard')?.scrollIntoView({block:'center'}));
+      }
+    });
+    const root=document.getElementById('app-root');
+    function sync(){
+      const tab=root.dataset.motionView;
+      sub.hidden=!study[tab];
+      top.querySelector('strong').textContent=tab==='dashboard'?'Deutsch B1':study[tab]||tabs.find(t=>t[0]===tab)?.[1]||'Deutsch B1';
+      top.querySelector('[data-add]').setAttribute('aria-label',tab==='vocab'?'So‘z qo‘shish':'Dars qo‘shish');
+      for(const nav of [sub,bottom])for(const b of nav.querySelectorAll('[data-nav]')){
+        const active=nav===bottom&&study[tab]?'lessons':tab;
+        b.setAttribute('aria-current',active===b.dataset.nav?'page':'false');
+      }
+    }
+    new MutationObserver(sync).observe(root,{attributes:true,attributeFilter:['data-motion-view']});
+    sync();
+    window.lucide?.createIcons();
+  });
+
+  window.androidDashboard=root=>{
+    const get=s=>root.querySelector(s);
+    const lessons=getAllLessons();
+    const lesson=lessons.find(l=>+l.id===+state.selectedLessonId)||lessons.at(-1);
+    const switcher=element('div','phone-segment',`<button>${icon('sun')}Bugun</button><button>${icon('chart-column')}Faollik</button>`);
+    const today=element('div','phone-stack',`
+      <button class="phone-continue" data-action="open-lesson" data-lesson="${Number(lesson.id)}">
+        <span><b>${esc(lesson.level)}</b> ${Number(lesson.id)}-dars</span>
+        <strong>${esc(lesson.title)}</strong>
+        <span>Davom etish ${icon('arrow-right')}</span>
+      </button>
+      <div class="phone-shortcuts">
+        <button data-nav="grammar">${icon('book-marked')}Grammatika</button>
+        <button data-nav="goethe">${icon('award')}Goethe</button>
+        <button data-action="open-practice-mode" data-mode="srs">${icon('repeat-2')}Takrorlash</button>
+      </div>`);
+    const stats=element('div','phone-stack');
+    const metrics=get('.db-kpis');
+    if(metrics){metrics.lastElementChild.remove();stats.append(metrics);}
+    for(const selector of ['.focus-dashboard','[data-layout-card=word]','[data-layout-card=rules]']){
+      const card=get(selector);
+      if(card)today.append(card);
+    }
+    for(const selector of ['#study-report','#study-chart-card','[data-layout-card=chart]']){
+      const card=get(selector);
+      if(card)stats.append(card);
+    }
+    root.replaceChildren(switcher,today,stats);
+    function usePane(){
+      today.hidden=summary;stats.hidden=!summary;
+      switcher.firstElementChild.setAttribute('aria-pressed',!summary);
+      switcher.lastElementChild.setAttribute('aria-pressed',summary);
+    }
+    switcher.onclick=e=>{
+      if(!e.target.closest('button'))return;
+      summary=e.target.closest('button')===switcher.lastElementChild;
+      localStorage.setItem('android-summary',summary);
+      usePane();
+      if(summary)renderDashboardChart();
+    };
+    usePane();
+  };
+
+  function lessonSheet(){
+    const lessons=getAllLessons();
+    const sheet=element('dialog','phone-sheet',`
+      <header><b>Dars tanlang</b><button aria-label="Yopish" autofocus>${icon('x')}</button></header>
+      <div><input type="search" aria-label="Dars qidirish" placeholder="Mavzu yoki raqam">
+        <select aria-label="Daraja"><option value="">Barchasi</option></select></div>
+      <section></section>`);
+    sheet.setAttribute('aria-label','Dars tanlash');
+    const input=sheet.querySelector('input'), level=sheet.querySelector('select'), list=sheet.querySelector('section');
+    for(const v of new Set(lessons.map(l=>l.level)))level.add(new Option(v,v));
+    function filter(){
+      const term=input.value.trim().toLowerCase();
+      list.innerHTML=lessons.filter(l=>(!level.value||level.value===l.level)&&
+        (l.id+' '+l.title).toLowerCase().includes(term)).map(l=>`
+        <button data-action="select-lesson" data-lesson="${Number(l.id)}" aria-current="${+l.id===+state.selectedLessonId}">
+          <b>${Number(l.id)}</b><span><small>${esc(l.level)}</small>${esc(l.title)}</span>
+        </button>`).join('')||'<p>Dars topilmadi.</p>';
+      list.scrollTop=0;
+    }
+    input.oninput=level.onchange=filter;
+    sheet.onclick=e=>{
+      if(e.target.closest('button')||e.clientY<sheet.getBoundingClientRect().top)sheet.close();
+    };
+    sheet.onclose=()=>sheet.remove();
+    filter();
+    document.body.append(sheet);
+    lucide.createIcons({root:sheet});
+    sheet.showModal();
+    list.querySelector('[aria-current=true]')?.scrollIntoView({block:'center'});
+  }
+
+  function compactLabels(root,action,labels){
+    const strip=root.querySelector('[data-action='+action+']')?.parentElement;
+    if(!strip)return;
+    strip.classList.add('phone-strip');
+    strip.querySelectorAll('[data-action='+action+']').forEach((b,i)=>{
+      b.setAttribute('aria-label',b.textContent.trim());
+      b.querySelector('span').textContent=labels[i];
+    });
+  }
+  window.androidLayout=(root,tab)=>{
+    if(tab==='lessons'){
+      const quiz=root.querySelector('[data-action=open-mastery-quiz]');
+      const title=root.querySelector('h1');
+      if(quiz&&title){
+        const picker=element('button','phone-choose','Dars tanlash '+icon('chevron-down'));
+        picker.onclick=lessonSheet;
+        title.previousElementSibling.append(picker);
+        root.querySelector('aside')?.remove();
+        quiz.querySelector('span').textContent='Test';
+        const note=title.nextElementSibling;
+        const details=element('details','phone-note','<summary>Dars haqida</summary>');
+        note.before(details);
+        details.append(note);
+      }
+      compactLabels(root,'set-lesson-subtab',['Qoida','Mashq','Matn','Goethe','So‘zlar']);
+    }
+    if(tab==='goethe')compactLabels(root,'set-goethe-subtab',['Matnlar','Imtihon']);
+    if(tab==='grammar')compactLabels(root,'set-grammar-tab',['Kelishik','Fe’llar','Artikl','Gap','Inkor']);
+    if(tab==='practice'){
+      const bar=root.querySelector('[data-action=set-practice-mode]')?.parentElement;
+      if(!bar)return;
+      if(!bar.classList.contains('phone-games')){
+        const games={
+          flashcards:['layers','Karta'],articles:['tags','Artikl'],match:['puzzle','Juft'],
+          spell:['pen-line','Yozish'],quiz:['timer','Test'],srs:['repeat-2','SRS'],builder:['blocks','Gap']
+        };
+        bar.classList.add('phone-games');
+        for(const b of bar.children){
+          const game=games[b.dataset.mode];
+          if(!game)continue;
+          b.setAttribute('aria-label',b.textContent.trim());
+          b.innerHTML=icon(game[0])+game[1];
+        }
+      }
+    }
+    if(tab==='lessons'||tab==='grammar'){
+      for(const table of root.querySelectorAll('table')){
+        const heads=[...table.querySelectorAll('th')];
+        if(heads.length<3)continue;
+        table.classList.add('phone-table');
+        for(const cell of table.querySelectorAll('td')){
+          cell.dataset.heading=heads[cell.cellIndex]?.textContent||'';
+        }
+      }
+    }
+    if(tab==='vocab'){
+      const search=root.querySelector('#vocab-search-input').parentElement;
+      const grid=search.parentElement, card=grid.parentElement;
+      const tools=card.querySelector('[data-action=open-add-word]').parentElement;
+      const counts=[...card.querySelectorAll('p strong')].map(n=>parseInt(n.textContent));
+      const head=element('div','phone-find',`<button aria-label="Filtrlar va eksport" aria-controls="phone-filters">${icon('sliders-horizontal')}</button>`);
+      head.prepend(search);
+      search.querySelector('input').placeholder='So‘z yoki tarjima';
+      const toggle=head.lastElementChild;
+      const info=element('p','phone-totals',`<b>${counts[1]} / ${counts[0]} so‘z</b><span>${counts[2]} ta yodlangan</span>`);
+      const body=element('div','');
+      body.id='phone-filters';
+      body.append(grid,tools);
+      card.replaceChildren(head,info,body);
+      function expand(){
+        toggle.setAttribute('aria-expanded',filtersOpen);
+        body.hidden=!filtersOpen;
+      }
+      toggle.onclick=()=>{filtersOpen=!filtersOpen;expand();};
+      expand();
+    }
+  };
+})();

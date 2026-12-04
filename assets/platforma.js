@@ -3518,6 +3518,7 @@
     }
 
     function render({keepScroll = false} = {}) {
+      if (window.androidBase && state.activeTab === "roadmap") state.activeTab = "dashboard";
       studyStats.tick();
       capturePlace();
       clearAvatarPrank();
@@ -3541,7 +3542,8 @@
         const words = getAllWords();
         root.innerHTML = renderDashboard(words);
         if (words.length) updateDashboardWord(root.querySelector('[data-layout-card="word"]'), words[ui.wotdIndex % words.length]);
-        window.mountDashboardLayout(root, workspace.dashboardLayout, value => {
+        if (window.androidDashboard) window.androidDashboard(root);
+        else window.mountDashboardLayout(root, workspace.dashboardLayout, value => {
           workspace.dashboardLayout = value;
           rememberWorkspace();
         }, workspace.dashboardSnapshots, (mode, snapshot) => {
@@ -3556,6 +3558,7 @@
       else if (state.activeTab === "goethe") root.innerHTML = renderGoethe();
       else if (state.activeTab === "roadmap") root.innerHTML = renderRoadmap();
 
+      window.androidLayout?.(root, state.activeTab);
       studyStats.observeCalendarHeight();
       if (window.lucide) window.lucide.createIcons();
       prepareViewMotion(viewChanged);
@@ -6023,7 +6026,7 @@
       const track = `<div class="focus-track"><progress data-focus-progress max="${focusSeconds()}" aria-label="Dars taymeri jarayoni"></progress>${inFooter ? "" : '<span class="focus-droplet" aria-hidden="true"></span>'}</div>`;
       if (layout === "dock") return `<section class="focus-timer focus-dock" aria-label="Dars taymeri" data-focus-mode="${pomodoro ? 'pomodoro' : 'normal'}">
         <div class="focus-actions">
-          <button type="button" data-nav="roadmap" class="focus-dock-time" title="${esc(title)} · Rejani ochish">
+          <button type="button" data-nav="${window.androidBase ? 'dashboard' : 'roadmap'}" class="focus-dock-time" title="${esc(title)} · Rejani ochish">
             <time class="focus-countdown" role="timer" aria-live="off" data-focus-clock>${formatFocusTime(ui.timerSecondsLeft)}</time>
             <small class="focus-cycle" data-cycle-count data-dock-cycle hidden></small>
           </button>
@@ -6062,7 +6065,7 @@
           <button type="button" data-action="timer-break" aria-label="25 daqiqadan keyin majburiy tanaffus" title="25 daqiqadan keyin 5 daqiqalik majburiy tanaffus">⑤</button>
           <button type="button" data-action="timer-drips" aria-label="Sous tomchilari" aria-pressed="${workspace.tomatoDripsEnabled !== false}" ${pomodoro ? '' : 'hidden'}><i data-lucide="droplet" aria-hidden="true"></i></button>
           <button type="button" data-action="timer-reset" aria-label="Taymerni qayta o‘rnatish" title="Taymerni qayta o‘rnatish"><i data-lucide="rotate-ccw" aria-hidden="true"></i>${compact ? "" : " Qayta"}</button>
-          ${compact ? `<button type="button" data-nav="roadmap" title="Reja va taymer" aria-label="Reja va taymer"><i data-lucide="arrow-up-right"></i></button>` : ""}
+          ${compact && !window.androidBase ? `<button type="button" data-nav="roadmap" title="Reja va taymer" aria-label="Reja va taymer"><i data-lucide="arrow-up-right"></i></button>` : ""}
         </div>
         ${track}
       </section>`;
@@ -6154,7 +6157,7 @@
         labelNode.textContent = label;
         if (timer.classList.contains("focus-dock")) {
           labelNode.closest("button").title = label;
-          timer.querySelector('.focus-dock-time').title = (pomodoro ? 'Pomodoro · ' : '') + focusBlock().title + ' · Rejani ochish';
+          timer.querySelector('.focus-dock-time').title = (pomodoro ? 'Pomodoro · ' : '') + focusBlock().title + (window.androidBase ? ' · Taymerni ochish' : ' · Rejani ochish');
         }
       }
       for (const bell of document.querySelectorAll('[data-action="timer-notifications"]')) {
