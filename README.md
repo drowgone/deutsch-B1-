@@ -2,7 +2,7 @@
 
 Bir kuni darsdagi **der Bahnhof** so‘zini o‘rganasiz, ertasi kuni uni kartada takrorlaysiz, keyin esa filmdagi *„Wo ist der Bahnhof?“* jumlasini aktyor ortidan aytib ko‘rasiz. Deutsch B1 shu uch mashqni — **o‘rganish, eslab qolish va gapirishni** — bitta mahalliy platformaga jamlaydi. Natijalaringiz kompyuteringizda saqlanadi.
 
-[**Ishga tushirish**](#ishga-tushirish) · [**Mashq tanlash**](#mashq-tanlash) · [**Movie va TV**](#movie-va-tv) · [**Dars importi**](#dars-importi) · [**Zaxira va tiklash**](#zaxira-va-tiklash) · [**Muammo yechimi**](#muammo-yechimi)
+[**Ishga tushirish**](#ishga-tushirish) · [**Android va Wi-Fi**](#android-va-wi-fi) · [**Mashq tanlash**](#mashq-tanlash) · [**Movie va TV**](#movie-va-tv) · [**Dars importi**](#dars-importi) · [**Zaxira va tiklash**](#zaxira-va-tiklash) · [**Muammo yechimi**](#muammo-yechimi)
 
 ## Ishga tushirish
 
@@ -20,6 +20,38 @@ Brauzerda `http://127.0.0.1:8743/` ochiladi. Birinchi sinov uchun **Darslar** bo
 <summary><strong>Terminalni yopgandan keyin ham ishlatish</strong></summary>
 
 Oddiy ishga tushirishda terminal ochiq turadi; serverni to‘xtatish uchun <kbd>Ctrl</kbd> + <kbd>C</kbd> bosing. Terminaldan mustaqil ishlatish uchun boshidan `./start.sh --background` buyrug‘idan foydalaning. Film papkasi va profil bazasi birinchi ishga tushirishda yaratiladi.
+
+</details>
+
+## Android va Wi-Fi
+
+**Kartalar** va **Media** Android ilovasida ham ishlaydi. Kompyuterda `./start.sh` ishlayotganida va telefon shu Wi-Fi tarmog‘iga ulanganida ochiq ilova va brauzer darslar hamda lug‘atdagi o‘zgarishlarni taxminan har 5 soniyada tekshiradi. Har bir qurilma o‘zining ochiq tabi va o‘yindagi joyini saqlaydi.
+
+| Amaliyot | Natija |
+|---|---|
+| Telefonda **＋ → JSON fayl tanlash → Qo‘shish** | Darsdagi so‘zlar kartalarga darhol qo‘shiladi. To‘liq dars va asl JSON kompyuter profiliga yuboriladi. Mavjud dars raqami uchun **Yangilash** chiqadi. |
+| Kompyuterda dars yoki so‘z qo‘shish | Ilova lug‘ati yangilanadi. Yangi kartalar joriy filtrlarga mos bo‘lsa, to‘plamga qo‘shiladi. |
+| Telefonda TV yozish | Video, ovoz va mavjud subtitrlar qismlarga bo‘lib telefonda saqlanadi. Yozish tugagach fayl kompyuterga yuboriladi. Ulanish uzilsa, yuborish davom ettiriladi. |
+| Ikkala qurilmada **Media → Movie** | Bitta umumiy kutubxona ochiladi. Film kompyuterdan uzatiladi. Uni savatga ko‘chirish ikkala qurilmaga ham ta’sir qiladi. |
+
+Dars fayli 8 MB gacha bo‘lishi mumkin. Bitta dars, darslar ro‘yxati yoki `{"lessons":[...]}` qabul qilinadi. Har bir darsda `title` va `words` bo‘lsin. **＋** oynasi ulanish va yuborishni kutayotgan yozuvlar sonini ko‘rsatadi.
+
+> Kompyuter o‘chiq bo‘lsa, kartalar va dars importi ishlaydi. Jonli TV uchun internet kerak. Movie va ovozdan avtomatik subtitr olish uchun kompyuter ham ishlashi kerak. Server saqlaganini tasdiqlagach, yozuvning vaqtinchalik nusxasi telefondan olib tashlanadi. Android fondagi yuborishni kechiktirishi mumkin. Ilovani ochish navbatni yana tekshiradi.
+
+<details>
+<summary><strong>Ilovani yig‘ish va telefonni bir marta juftlash</strong></summary>
+
+Android 9+, JDK 17, Android SDK 35, Gradle 8.14, OpenSSL va ADB kerak. Telefonda USB yoki Wireless debugging orqali ADB ulanishiga ruxsat bering.
+
+```bash
+gradle -p android assembleDebug
+adb install -r android/build/outputs/apk/debug/DeutschB1-debug.apk
+./android/connect.sh
+```
+
+Bir nechta qurilma ko‘rinsa, buyruqlardan oldin `export ANDROID_SERIAL=...` orqali telefonni tanlang. Juftlashdan so‘ng ilovani qayta oching. Keyingi ulanishlarda ADB va debugging kerak bo‘lmaydi.
+
+Server birinchi juftlashdan so‘ng mahalliy tarmoqda TCP 8744 orqali TLS ulanishlarini qabul qiladi. IP o‘zgarsa, UDP 8744 orqali serverni qidiradi. Telefon server sertifikatini, server esa juftlash kalitini tekshiradi. Routerda portlarni internetga ochmang. Kompyuterdagi `.platform-data/lan/` maxfiy bo‘lib, Git va loyiha zaxirasiga kirmaydi. Zaxiradan yangi kompyuterga ko‘chganda telefonni qayta juftlang.
 
 </details>
 

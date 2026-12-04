@@ -1,5 +1,5 @@
 const moviePlayer = (() => {
-  const base = location.protocol === 'file:' ? 'http://127.0.0.1:8743' : location.origin;
+  const base = location.protocol === 'file:' ? 'http://127.0.0.1:8743' : (window.androidBase || location.origin);
   let dispose = () => {};
   const storageKey = 'deutsch-b1.movie.v1';
   const rates = [0.5,0.75,0.9,1,1.25,1.5,2];
@@ -1131,7 +1131,7 @@ const moviePlayer = (() => {
         }
       } catch {
         if (stopped) return;
-        snapshot = undefined; status.textContent = 'Movie serveriga ulanilmadi. Loyiha papkasida ./start.sh skriptini ishga tushiring.';
+        snapshot = undefined; status.textContent = window.androidBase ? 'Kompyuterda platformani oching va bir xil Wi-Fi tarmog‘iga ulaning.' : 'Movie serveriga ulanilmadi. Loyiha papkasida ./start.sh skriptini ishga tushiring.';
       }
       if (!stopped) timer = setTimeout(refresh,1500);
     }

@@ -26,6 +26,8 @@ class MainActivity : Activity() {
     private lateinit var layout: LinearLayout
     private lateinit var bar: LinearLayout
     private val tabs = linkedMapOf<String, TextView>()
+    private val link by lazy { LibraryLink.get(this) }
+    private lateinit var library: TextView
     private var fullscreen: View? = null
     private var fileResult: ValueCallback<Array<Uri>>? = null
     private var speech: TextToSpeech? = null
@@ -61,6 +63,15 @@ class MainActivity : Activity() {
             tabs[id] = tab
             bar.addView(tab, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(8) })
         }
+        library = TextView(this).apply {
+            text = "＋"
+            gravity = Gravity.CENTER
+            textSize = 21f
+            contentDescription = "JSON dars qo‘shish va Wi-Fi holati"
+            isFocusable = true
+            setOnClickListener { web.evaluateJavascript("window.androidLibrary?.()", null) }
+        }
+        bar.addView(library, LinearLayout.LayoutParams(dp(40), dp(40)).apply { leftMargin = dp(8) })
         theme("practice")
         WebView.setWebContentsDebuggingEnabled(applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
         web = WebView(this)
@@ -82,11 +93,11 @@ class MainActivity : Activity() {
             override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? {
                 if (!r.url.toString().startsWith(origin)) return null
                 val name = r.url.path.orEmpty().trimStart('/')
-                if (name.startsWith("api/") || name.startsWith("media/")) return null
+
                 return try {
                     if (name.isEmpty() || name == "index.html") {
                         val page = assets.open("index.html").bufferedReader().use { it.readText() }
-                            .replace("</head>", "<script src='android.js'></script><link rel='stylesheet' href='android.css'></head>")
+                            .replace("</head>", "<script>window.androidBase='${link.base}'</script><script src='android.js'></script><link rel='stylesheet' href='android.css'></head>")
                         WebResourceResponse("text/html", "UTF-8", page.byteInputStream())
                     } else {
                         val mime = when (name.substringAfterLast('.')) {
@@ -107,6 +118,18 @@ class MainActivity : Activity() {
                 if (url != origin || message != "deutsch-android") return false
                 val data = JSONObject(value)
                 when (data.optString("action")) {
+                    "library" -> {
+                        val status = JSONObject(link.status())
+                        val busy = status.optInt("profiles") + status.optInt("clips") > 0
+                        val connected = data.optBoolean("online")
+                        library.setTextColor(Color.parseColor(when {
+                            busy -> if (dark) "#fbbf24" else "#92400e"
+                            connected -> if (dark) "#34d399" else "#047857"
+                            else -> if (dark) "#cbd5e1" else "#475569"
+                        }))
+                        result.confirm(status.toString())
+                        return true
+                    }
                     "view" -> { dark = data.optBoolean("dark"); theme(data.optString("tab")) }
                     "stop" -> speech?.stop()
                     "speak" -> {
@@ -163,6 +186,7 @@ class MainActivity : Activity() {
     private fun theme(selected: String) {
         val ink = Color.parseColor("#0f172a")
         val surface = if (dark) Color.parseColor("#111827") else Color.WHITE
+        library.background = rounded(Color.parseColor(if (dark) "#1e293b" else "#f1f5f9"))
         bar.setBackgroundColor(surface)
         window.statusBarColor = surface
         window.navigationBarColor = surface

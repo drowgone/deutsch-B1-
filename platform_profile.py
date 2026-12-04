@@ -1,4 +1,5 @@
 """Shared study profile for the loopback server."""
+import hashlib
 import json
 import os
 import sqlite3
@@ -34,9 +35,34 @@ def load_profile():
         return read(db)
 
 
+def library(profile, revision):
+    keys = ("customLessons", "customWords", "wordAnnotations", "customReadingTexts", "customGoetheTasks")
+    state = profile.get("state", {})
+    data = {k: state[k] for k in keys if k in state}
+    digest = hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()
+    return {"revision": digest} if digest == revision else {"revision": digest, "library": data}
+
+
 def keyed(items):
     return {str(item["id"]) if isinstance(item, dict) and "id" in item
             else json.dumps(item, sort_keys=True, ensure_ascii=False): item for item in items}
+
+
+def renumber(lesson, number):
+    # Keep word IDs (and their SRS history), but rekey automatic lesson-local IDs.
+    old = lesson["id"]
+    lesson = {**lesson, "id": number}
+    def rekey(item, before, after):
+        return {**item, "id": after} if isinstance(item, dict) and item.get("id") == before else item
+    if lesson.get("readingText"):
+        lesson["readingText"] = rekey(lesson["readingText"], f"rt_day_{old}", f"rt_day_{number}")
+    if lesson.get("exercises"):
+        lesson["exercises"] = [rekey(item, f"l{old}_e{i}", f"l{number}_e{i}")
+                               for i, item in enumerate(lesson["exercises"], 1)]
+    if lesson.get("goetheTasks"):
+        lesson["goetheTasks"] = {k: rekey(v, f"lesson-{old}-{k}", f"lesson-{number}-{k}")
+                                 for k, v in lesson["goetheTasks"].items()}
+    return lesson
 
 
 def merge(before, value, current, path, initial):
@@ -80,6 +106,13 @@ def merge(before, value, current, path, initial):
         if isinstance(value, list) and isinstance(current, list):
             old = keyed(before) if isinstance(before, list) else {}
             edited, result = keyed(value), keyed(current)
+            if path[1] == "customLessons":
+                # Independent offline imports can both choose the next lesson number.
+                for key, item in list(edited.items()):
+                    if key not in old and key in result and item.get("title") != result[key].get("title"):
+                        new = max(map(int, [*result, *edited])) + 1
+                        edited.pop(key)
+                        edited[str(new)] = renumber(item, new)
             for key in dict.fromkeys([*old, *edited]):
                 resolved = merge(old.get(key, MISSING), edited.get(key, MISSING),
                                  result.get(key, MISSING), [*path, key], initial)

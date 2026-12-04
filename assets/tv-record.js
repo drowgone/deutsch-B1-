@@ -9,7 +9,7 @@ function recordTVClip(video, captions, channel, finished) {
   const cues=[];
   const lifetime=new AbortController();
   const session=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
-  const endpoint='/api/tv-recordings/'+session+'/';
+  const endpoint=(window.androidBase||'')+'/api/tv-recordings/'+session+'/';
   let uploads=Promise.resolve(), uploadError=false, sentCues=0, checkpointTime=0;
   function sample(text,at){
     if(text===lastText)return;
@@ -78,7 +78,7 @@ function recordTVClip(video, captions, channel, finished) {
         if(uploadError)throw Error();
         const res=await fetch(endpoint+'finish',{method:'POST'});
         if(!res.ok)throw Error();
-        window.showToast?.('TV yozuvi Movie kutubxonasiga saqlandi.','success');
+        window.showToast?.(window.androidBase?'Yozuv telefonda saqlandi. Wi-Fi orqali Movie’ga yuboriladi.':'TV yozuvi Movie kutubxonasiga saqlandi.','success');
       }catch{
         const url=URL.createObjectURL(blob),a=document.createElement('a');
         a.href=url;a.download=channel+' '+new Date().toISOString().replace(/[:.]/g,'-')+'.'+ext;

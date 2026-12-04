@@ -1,6 +1,6 @@
 // Browser storage is a cache. The loopback server shares the profile across browsers.
 const profileSync = (() => {
-  const endpoint = "/api/study-profile";
+  const endpoint = (window.androidBase || "") + "/api/study-profile";
   const available = location.protocol === "http:" && ["localhost","127.0.0.1"].includes(location.hostname);
   const headers = {"X-Deutsch-Profile":"1","Content-Type":"application/json"};
   let baseline = {}, view = {}, pending, saveJournal, ready = false, loaded = false, flight, scheduled;
@@ -19,7 +19,8 @@ const profileSync = (() => {
           Object.hasOwn(after,key) ? after[key] : undefined,[...path,key],changes);
       }
     } else if (JSON.stringify(before) !== JSON.stringify(after)) {
-      changes.push({path,before,value:after});
+      if (!(window.androidBase && (path[0] === "workspace" || path.join(".") === "state.activeTab")))
+        changes.push({path,before,value:after});
     }
     return changes;
   }
@@ -102,6 +103,7 @@ const profileSync = (() => {
       saveJournal({baseline});
     }
     ready = true;
+    setTimeout(libraryPoll,600);
     schedule();
   }
 
@@ -148,6 +150,40 @@ const profileSync = (() => {
     } catch {}
   }
 
+  let revision = "", polling = false;
+  async function libraryPoll() {
+    if (!ready || polling || document.hidden || replacingProfile) return;
+    polling = true;
+    try {
+      if (!await flush()) throw Error();
+      const checkpoint = baseline.state;
+      const result = await request({}, "?library=" + revision);
+      window.androidLinkStatus?.(true);
+      if (!result.library || !result.revision || pending || flight || replacingProfile) return;
+      const keys = Object.keys(result.library);
+      const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+      // An edit during the request wins locally and is merged before the next pull.
+      if (keys.some(k => !same(checkpoint?.[k],state[k]) || !same(baseline.state?.[k],state[k]))) return;
+      if (keys.some(k => !same(state[k],result.library[k]))) {
+        const before = new Set(getAllWords().map(w => w.id));
+        Object.assign(state,result.library);
+        baseline = {...baseline,state:{...baseline.state,...jsonCopy(result.library)}};
+        view = {...view,state:{...view.state,...jsonCopy(result.library)}};
+        persistImportRecovery(state);
+        saveJournal({baseline});
+        reconcileLibrary(before);
+        if (state.activeTab !== 'movie') render({keepScroll:true});
+        showToast('Darslar va lug‘at yangilandi.');
+      }
+      revision = result.revision;
+    } catch { window.androidLinkStatus?.(false); }
+    finally { polling = false; }
+  }
+  if (available) {
+    setInterval(libraryPoll,5000);
+    document.addEventListener("visibilitychange",libraryPoll);
+    window.addEventListener("online",libraryPoll);
+  }
   window.addEventListener("online",flush);
-  return {available,start,activate,update,flush,snapshot,importProfile,refreshTimer};
+  return {libraryPoll,available,start,activate,update,flush,snapshot,importProfile,refreshTimer};
 })();

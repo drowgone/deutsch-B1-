@@ -1,0 +1,298 @@
+package uz.deutschb1.mobile
+
+import android.app.job.*
+import android.content.ComponentName
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.SystemClock
+import org.json.JSONObject
+import java.io.*
+import java.net.*
+import java.security.KeyStore
+import java.security.cert.CertificateFactory
+import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.*
+
+/** A process-private relay streams Range responses and spools uploads without base64 copies. */
+class LibraryLink private constructor(private val context: Context) {
+    companion object {
+        @Volatile private var instance: LibraryLink? = null
+        @Synchronized fun get(context: Context): LibraryLink =
+            instance ?: LibraryLink(context.applicationContext).also { instance = it }
+    }
+    private val server = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
+    private val prefix = "/" + UUID.randomUUID()
+    val base = "http://127.0.0.1:${server.localPort}$prefix"
+    private val files = context.filesDir
+    private val recordings = File(files, "recordings").apply { mkdirs() }
+    private val profiles = File(files, "profiles").apply { mkdirs() }
+    private val workers = Executors.newFixedThreadPool(14)
+    private val uploader = Executors.newSingleThreadScheduledExecutor()
+    private val settings = context.getSharedPreferences("link", 0)
+    private val config by lazy { JSONObject(File(files, "pair.json").readText()) }
+    private val cert by lazy {
+        CertificateFactory.getInstance("X.509").generateCertificate(config.getString("cert").byteInputStream())
+    }
+    private val tls by lazy {
+        val keys = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+            load(null, null)
+            setCertificateEntry("desktop", cert)
+        }
+        val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+        trust.init(keys)
+        SSLContext.getInstance("TLS").apply { init(null, trust.trustManagers, null) }.socketFactory
+    }
+    @Volatile private var host = settings.getString("host", null)
+    @Volatile private var discoverAt = 0L
+    @Volatile private var error = ""
+    private val queueLock = Any()
+    private val pending get() = profiles.listFiles().orEmpty().filter { it.extension == "json" }.sortedBy { it.name }
+    private val drafts get() = recordings.listFiles().orEmpty().filter { it.isDirectory }
+    private val recording = Regex("/api/tv-recordings/([0-9a-f]{32})/(finish|[0-9]{1,8})")
+
+    init {
+        // A previous process may have died between the last chunk and the finish event.
+        drafts.forEach { if (File(it, "0").exists()) File(it, "ready").createNewFile() }
+        Thread {
+            while (!server.isClosed) {
+                val client = server.accept()
+                workers.execute { client.use { runCatching { relay(it) } } }
+            }
+        }.start()
+        uploader.scheduleWithFixedDelay({ drain() }, 0, 8, TimeUnit.SECONDS)
+    }
+
+    private fun wifi(): Boolean {
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        return cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+    }
+
+    private fun discover() {
+        if (SystemClock.elapsedRealtime() < discoverAt) return
+        discoverAt = SystemClock.elapsedRealtime() + 10000
+        runCatching {
+            DatagramSocket().use { s ->
+                s.broadcast = true
+                s.soTimeout = 900
+                val request = "Deutsch-B1?".toByteArray()
+                s.send(DatagramPacket(request, request.size, InetAddress.getByName("255.255.255.255"), 8744))
+                val reply = DatagramPacket(ByteArray(32), 32)
+                s.receive(reply)
+                if (reply.address.isSiteLocalAddress && String(reply.data, 0, reply.length) == "Deutsch-B1!")
+                    host = reply.address.hostAddress
+            }
+        }
+    }
+
+    private fun remote(path: String, method: String, headers: Map<String,String>,
+                       input: InputStream?, size: Long): HttpsURLConnection {
+        check(wifi())
+        val address = host ?: config.getString("host")
+        val conn = URL("https://$address:8744$path").openConnection(Proxy.NO_PROXY) as HttpsURLConnection
+        conn.sslSocketFactory = tls
+        conn.hostnameVerifier = HostnameVerifier { _, session -> session.peerCertificates.first() == cert }
+        conn.instanceFollowRedirects = false
+        conn.useCaches = false
+        conn.connectTimeout = 1700
+        conn.readTimeout = if (path.endsWith("/finish")) 300000 else 30000
+        conn.requestMethod = method
+        conn.setRequestProperty("X-Deutsch-Link", config.getString("token"))
+        conn.setRequestProperty("X-Deutsch-Profile", "1")
+        for (name in listOf("range", "content-type", "x-tv-metadata"))
+            headers[name]?.let { conn.setRequestProperty(name, it) }
+        try {
+            if (method == "POST") {
+                conn.doOutput = true
+                conn.setFixedLengthStreamingMode(size)
+                conn.outputStream.use { if (input != null) transfer(input, it, size) }
+            }
+            conn.responseCode
+            if (address != settings.getString("host", null)) settings.edit().putString("host", address).apply()
+            return conn
+        } catch (e: IOException) {
+            conn.disconnect()
+            discover()
+            throw e
+        }
+    }
+
+    private fun transfer(input: InputStream, out: OutputStream, length: Long) {
+        val buffer = ByteArray(65536)
+        var left = length
+        while (left > 0) {
+            val n = input.read(buffer, 0, minOf(left, buffer.size.toLong()).toInt())
+            if (n < 0) throw EOFException()
+            out.write(buffer, 0, n)
+            left -= n
+        }
+    }
+
+    private fun store(file: File, input: InputStream, size: Long, metadata: Int? = null) {
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        FileOutputStream(tmp).use {
+            if (metadata != null) DataOutputStream(it).writeInt(metadata)
+            transfer(input, it, size)
+            it.fd.sync()
+        }
+        check(tmp.renameTo(file))
+    }
+
+    private fun schedule() {
+        val jobs = context.getSystemService(JobScheduler::class.java)
+        if (jobs.getPendingJob(8744) == null) {
+            jobs.schedule(JobInfo.Builder(8744, ComponentName(context, LibraryJob::class.java))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true)
+                .setMinimumLatency(15000).setBackoffCriteria(30000, JobInfo.BACKOFF_POLICY_LINEAR).build())
+        }
+    }
+
+    fun background(done: (Boolean) -> Unit) = uploader.execute {
+        drain()
+        done(pending.isNotEmpty() || drafts.isNotEmpty())
+    }
+
+    private fun upload(path: String, file: File?, part: Boolean = false): Int {
+        val input = file?.let { DataInputStream(it.inputStream()) }
+        return input.use {
+            val headers = if (part) mapOf("x-tv-metadata" to it!!.readInt().toString())
+                          else mapOf("content-type" to "application/json")
+            val conn = remote(path, "POST", headers, it, (file?.length() ?: 0) - if (part) 4 else 0)
+            try { conn.responseCode } finally { conn.disconnect() }
+        }
+    }
+
+    private fun sendProfile() {
+        for (file in pending) {
+            val code = upload("/api/study-profile", file)
+            check(code == 200) { "Profil · $code" }
+            check(file.delete())
+        }
+    }
+
+    private fun drain() {
+        if (!wifi() || !File(files, "pair.json").exists()) return
+        try {
+            error = ""
+            sendProfile()
+            for (folder in drafts) {
+                if (!File(folder, "ready").exists()) continue
+                val path = "/api/tv-recordings/${folder.name}/"
+                val cursor = File(folder, "next")
+                var index = if (cursor.exists()) cursor.readText().toIntOrNull() ?: 0 else 0
+                while (File(folder, index.toString()).exists()) {
+                    if (index % 10 == 0) sendProfile()
+                    val code = upload(path + index, File(folder, index.toString()), true)
+                    if (code == 409) cursor.delete()
+                    check(code == 204) { "Yozuv · $code" }
+                    cursor.writeText((++index).toString())
+                }
+                val code = upload(path + "finish", null)
+                if (code == 404) cursor.delete()
+                check(code == 204) { "Yozuv · $code" }
+                folder.deleteRecursively()
+            }
+        } catch (e: Exception) {
+            error = if (e is IllegalStateException) e.message.orEmpty() else "Ulanish kutilmoqda"
+        }
+    }
+
+    fun status() = JSONObject().put("paired",File(files,"pair.json").exists())
+        .put("profiles",pending.size).put("clips",drafts.size).put("error",error).toString()
+
+    private fun relay(socket: Socket) {
+        socket.soTimeout = 10000
+        val input = socket.getInputStream().buffered()
+        val out = socket.getOutputStream()
+        var limit = 16384
+        fun line(): String {
+            val s = StringBuilder()
+            while (--limit > 0) {
+                val c = input.read()
+                if (c < 0) throw EOFException()
+                if (c == 10) return s.toString().trimEnd('\r')
+                s.append(c.toChar())
+            }
+            throw IOException()
+        }
+        val (method, target) = line().split(" ")
+        if (!target.startsWith("$prefix/")) return
+        val path = target.removePrefix(prefix)
+        val headers = mutableMapOf<String,String>()
+        while (true) {
+            val h = line()
+            if (h.isEmpty()) break
+            headers[h.substringBefore(':').lowercase()] = h.substringAfter(':').trim()
+        }
+        val origin = "http://127.0.0.1:8743"
+        if (headers["origin"] != null && headers["origin"] != origin) return
+        var sent = false
+        fun respond(code: Int, extra: String = "") {
+            sent = true
+            out.write(("HTTP/1.1 $code Response\r\nConnection: close\r\nCache-Control: no-store\r\n" +
+                "Access-Control-Allow-Origin: $origin\r\nAccess-Control-Allow-Methods: GET,HEAD,POST\r\n" +
+                "Access-Control-Allow-Headers: content-type,x-deutsch-profile,x-tv-metadata,range\r\n" +
+                "Access-Control-Max-Age: 600\r\n$extra\r\n").toByteArray())
+        }
+        if (method == "OPTIONS") return respond(204)
+        if (method !in listOf("GET","HEAD","POST") || headers.containsKey("transfer-encoding")) return respond(400)
+        val size = headers["content-length"]?.toLong() ?: 0L
+        if (size !in 0..134217728L) return respond(413)
+        try {
+            val clip = recording.matchEntire(path)
+            if (method == "POST" && clip != null) {
+                val (id, part) = clip.destructured
+                val folder = File(recordings, id)
+                if (part == "finish") {
+                    check(File(folder,"0").exists())
+                    File(folder,"ready").createNewFile()
+                    schedule()
+                    uploader.execute { drain() }
+                } else {
+                    val meta = headers.getValue("x-tv-metadata").toInt()
+                    require(meta in 1..1048576 && meta < size)
+                    folder.mkdirs()
+                    store(File(folder,part),input,size,meta)
+                    if (part == "0") schedule()
+                }
+                return respond(204)
+            }
+            if (method == "POST" && path == "/api/study-profile") {
+                require(size in 1..67108864L)
+                synchronized(queueLock) {
+                    val id = maxOf(System.currentTimeMillis(), (pending.lastOrNull()?.nameWithoutExtension?.toLong() ?: 0) + 1)
+                    store(File(profiles,"$id.json"),input,size)
+                }
+                schedule()
+                uploader.execute { drain() }
+                respond(200,"Content-Type: application/json\r\n")
+                out.write("{}".toByteArray())
+                return
+            }
+            // Never accept a stale server snapshot while local writes are awaiting acknowledgement.
+            if (path.startsWith("/api/study-profile") && pending.isNotEmpty()) return respond(503)
+            val conn = remote(path,method,headers,input,size)
+            try {
+                val extra = listOf("Content-Type","Content-Length","Content-Range","Accept-Ranges")
+                    .mapNotNull { key -> conn.getHeaderField(key)?.let { "$key: $it\r\n" } }.joinToString("")
+                respond(conn.responseCode, extra)
+                if (method != "HEAD") {
+                    val body = if (conn.responseCode < 400) conn.inputStream else conn.errorStream
+                    body?.use { it.copyTo(out,65536) }
+                }
+            } finally { conn.disconnect() }
+        } catch (e: Exception) {
+            if (!sent) respond(503)
+        }
+    }
+}
+
+class LibraryJob : JobService() {
+    override fun onStartJob(params: JobParameters): Boolean {
+        LibraryLink.get(this).background { retry -> jobFinished(params, retry) }
+        return true
+    }
+    override fun onStopJob(params: JobParameters) = true
+}

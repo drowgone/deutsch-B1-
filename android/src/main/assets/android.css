@@ -4,3 +4,21 @@
 #app-root [data-action=set-practice-mode] { padding:.52rem .64rem; }
 #app-root .practice-layout { margin-top:.7rem; }
 .media-hub:not([data-mode]) { min-height:calc(100dvh - 40px); }
+#android-library {
+  margin:auto; width:min(360px,92vw); border-radius:18px; background:white; color:#0f172a;
+  padding:18px; border:1px solid #cbd5e1; box-shadow:0 20px 64px #02061740;
+}
+#android-library::backdrop { background:#02061788; backdrop-filter:blur(4px) }
+#android-library .library-title { display:flex; align-items:center; justify-content:space-between; font-weight:800 }
+#android-library [data-close] { font-size:22px; width:36px; height:36px }
+#android-library .library-status { font-size:12px; font-weight:650 }
+.library-status::before { content:""; display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:7px; background:#f59e0b }
+.library-status[data-online=true]::before { background:#10b981 }
+#android-library p,#android-library [data-preview]:not(:empty) { margin:14px 0; font-size:13px; line-height:1.55; white-space:pre-line; overflow-wrap:anywhere }
+#android-library :is([data-file],[data-save]) { width:100%; padding:11px; font-size:14px; border-radius:12px; font-weight:700; color:#0f172a; background:#fbbf24 }
+#android-library:has([data-save]:not([hidden])) [data-file] { background:#e2e8f0 }
+.dark #android-library { background:#111827; color:#f1f5f9; border-color:#334155 }
+@media (prefers-reduced-motion:no-preference) {
+  #android-library[open] { animation:libraryOpen .28s ease-out }
+  @keyframes libraryOpen { from { opacity:0; transform:translateY(10px) } }
+}

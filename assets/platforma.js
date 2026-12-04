@@ -1522,6 +1522,11 @@
       const removedImportCount = await removeAccidentalLesson13Import();
       if (removedImportCount) writeState();
       restoreWorkspace();
+      if (loaded && ui.fcDeck.length) {
+        const old = [...(loaded.customWords || []), ...[...BUILTIN_LESSONS,...(loaded.customLessons || [])].flatMap(l=>l.words || [])];
+        rebuildFastSets();
+        reconcileLibrary(new Set(old.map(w=>w.id)));
+      }
       if (window.androidNavigate) state.activeTab = localStorage.getItem('android-tab') === 'movie' ? 'movie' : 'practice';
       if (new URLSearchParams(location.search).has('movie') && (!workspace.activeTab || performance.getEntriesByType('navigation')[0]?.type === 'navigate')) state.activeTab = 'movie';
       rebuildFastSets();
@@ -1635,6 +1640,19 @@
       const m = String(d.getMonth() + 1).padStart(2, "0");
       const day = String(d.getDate()).padStart(2, "0");
       return `${y}-${m}-${day}`;
+    }
+
+    function reconcileLibrary(before) {
+      const current = ui.fcDeck[ui.fcIndex]?.id;
+      const words = getAllWords();
+      const lookup = new Map(words.map(w => [w.id,w]));
+      ui.fcDeck = ui.fcDeck.map(w => lookup.get(w.id)).filter(Boolean);
+      if (ui.fcDeck.length) {
+        const known = new Set(ui.fcDeck.map(w => w.id));
+        ui.fcDeck.push(...buildFlashcardDeck(words.filter(w => !known.has(w.id) && !before.has(w.id)),ui.fcRoundOrder));
+        ui.fcIndex = Math.max(0,ui.fcDeck.findIndex(w => w.id === current));
+      }
+      ui.practiceCycles = {};
     }
 
     function invalidatePracticeCaches() {
@@ -3095,13 +3113,24 @@
       const candidate = jsonFence ? jsonFence[1].trim() : trimmed;
       if (candidate.startsWith("{") || candidate.startsWith("[")) {
         const parsed = JSON.parse(candidate);
-        const list = Array.isArray(parsed) ? parsed : [parsed];
+        const list = Array.isArray(parsed?.lessons) ? parsed.lessons : Array.isArray(parsed) ? parsed : [parsed];
         const nextId = Number(getAllLessons().at(-1).id) + 1;
         if (list.some(item => item && typeof item === "object" && "de" in item && !("words" in item)))
           throw new Error("Bu so‘zlar ro‘yxati. «Ommaviy so‘zlar» bo‘limidan yuklang.");
         if (!list.length || list.some(lesson => !lesson || typeof lesson !== "object" || Array.isArray(lesson)))
           throw new Error("JSON ichida dars obyekti bo‘lishi kerak.");
-        return list.map((lesson,index) => normalizeLessonObj(lesson,nextId + index));
+        const reserved = new Set(list.map(l => Number(l.id)));
+        let next = nextId;
+        const lessons = list.map(raw => {
+          while (reserved.has(next)) next++;
+          const lesson = normalizeLessonObj(raw,next);
+          if (lesson.id === next) next++;
+          // Retain fields outside the current lesson schema for backups and future readers.
+          if (window.androidBase) lesson.sourceJson = JSON.stringify(raw);
+          return lesson;
+        });
+        if (new Set(lessons.map(l=>l.id)).size !== lessons.length) throw Error("Dars raqamlari takrorlangan.");
+        return lessons;
       }
 
       // 2) Fallback: Smart Markdown Parser for regular Gemini schedule messages

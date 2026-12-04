@@ -37,7 +37,7 @@ function tvAutoCaptions(video,signal,onText,onError){
         if(version!==generation || request)return;
         const current=request=new AbortController();
         try{
-          const res=await fetch('/api/tv-transcript',{method:'POST',body:data,signal:current.signal});
+          const res=await fetch((window.androidBase||'')+'/api/tv-transcript',{method:'POST',body:data,signal:current.signal});
           if(!res.ok)throw Error();
           const result=await res.json();
           if(version===generation)onText(result.text);

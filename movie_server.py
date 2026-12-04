@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Watch movie/ and serve browser-ready German shadowing tracks on loopback."""
+import mobile_link
 import movie_tracks
 import movie_words
 import platform_profile
@@ -375,6 +376,8 @@ def finish_draft(folder):
                     shutil.copyfileobj(src, dest)
         if not (MOVIES / (title+".mkv")).exists():
             save_tv_clip(work / "input", work, channel, ext, cues, title)
+    if folder.parent == TV_DRAFTS / "mobile":
+        folder.with_suffix(".saved").touch()
     shutil.rmtree(folder)
 
 
@@ -395,6 +398,8 @@ def recover_recordings():
 
 
 class Handler(BaseHTTPRequestHandler):
+    mobile = False
+
     def do_GET(self):
         self.serve(True)
 
@@ -452,11 +457,26 @@ class Handler(BaseHTTPRequestHandler):
                 size = int(self.headers.get("Content-Length", "0"))
                 if not 0 < size <= 64 * 1024 * 1024:
                     return self.send_error(413)
-                platform_profile.apply_profile(json.loads(self.rfile.read(size)))
+                payload = json.loads(self.rfile.read(size))
+                if self.mobile:
+                    # A phone has its own navigation, game position and active screen.
+                    payload["changes"] = [c for c in payload["changes"] if c["path"][:1] != ["workspace"]
+                                          and c["path"] != ["state", "activeTab"]]
+                    for change in payload["changes"]:
+                        if change["path"] == ["state"]:
+                            for k in ("before", "value"):
+                                if isinstance(change.get(k), dict):
+                                    change[k].pop("activeTab", None)
+                platform_profile.apply_profile(payload)
                 response = b'{"saved":true}'
             else:
                 profile = platform_profile.load_profile()
-                if urlsplit(self.path).query == "focus-timer":
+                if self.mobile:
+                    profile.pop("workspace", None)
+                query = urlsplit(self.path).query
+                if query.startswith("library="):
+                    profile = platform_profile.library(profile, query[8:])
+                elif query == "focus-timer":
                     profile = {"focusTimer": profile.get("workspace", {}).get("focusTimer")}
                 response = json.dumps(profile, ensure_ascii=False).encode()
         except (KeyError, TypeError, ValueError, RecursionError):
@@ -601,10 +621,13 @@ class Handler(BaseHTTPRequestHandler):
             if self.command != "POST" or origin != "http://"+self.headers["Host"]:
                 return self.send_error(403)
             key, action = draft.groups()
-            folder = TV_DRAFTS / key
+            folder = (TV_DRAFTS / "mobile" if self.mobile else TV_DRAFTS) / key
+            receipt = folder.with_suffix(".saved")
             try:
                 with draft_lock(key):
-                    if action == "finish":
+                    if self.mobile and receipt.exists():
+                        pass
+                    elif action == "finish":
                         if not folder.is_dir():
                             return self.send_error(404)
                         finish_draft(folder)
@@ -930,6 +953,7 @@ def run_server(open_browser=False):
         CACHE.mkdir(exist_ok=True)
         platform_profile.load_profile()
         threading.Thread(target=platform_profile.obsidian_lessons.worker, args=(platform_profile.connect,), daemon=True).start()
+        threading.Thread(target=mobile_link.listen, args=(Handler, PORT), daemon=True).start()
         threading.Thread(target=watch, daemon=True).start()
         threading.Thread(target=recover_recordings, daemon=True).start()
         print(f"Deutsch B1: {url}", flush=True)

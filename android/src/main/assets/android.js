@@ -40,3 +40,95 @@
     sync();
   });
 })();
+
+document.addEventListener('DOMContentLoaded',()=>{
+  const panel=document.createElement('dialog');
+  panel.id='android-library';
+  panel.setAttribute('aria-labelledby','library-title');
+  panel.innerHTML=`
+    <div class="library-title"><h2 id="library-title">Dars qo‘shish</h2>
+      <button type="button" aria-label="Yopish" data-close>×</button></div>
+    <div class="library-status" role="status"></div>
+    <p>So‘zlar Kartalarga qo‘shiladi. To‘liq dars va TV yozuvlari kompyuter bilan bir Wi-Fi tarmog‘ida avtomatik yuboriladi.</p>
+    <input type="file" accept=".json,application/json" hidden>
+    <button type="button" data-file>JSON fayl tanlash</button>
+    <div data-preview aria-live="polite"></div>
+    <button type="button" data-save hidden>Qo‘shish</button>`;
+  document.body.append(panel);
+  const q=s=>panel.querySelector(s), file=q('input'), save=q('[data-save]');
+  let online=false, lessons, existing;
+  window.androidLinkStatus=(connected=online)=>{
+    online=connected;
+    const link=JSON.parse(prompt('deutsch-android',JSON.stringify({action:'library',online}))||'{}');
+    const row=q('.library-status');
+    row.dataset.online=online;
+    row.textContent=(!link.paired?'Kompyuter bilan juftlanmagan':online?'Kompyuter ulangan':'Kompyuter kutilmoqda')
+      +(link.profiles?' · O‘zgarishlar navbatda':'')+(link.clips?' · '+link.clips+' ta yozuv navbatda':'')
+      +(link.error && /\d/.test(link.error)?' · '+link.error:'');
+  };
+  window.androidLibrary=()=>{
+    if(!document.querySelector('#app-root').dataset.motionView)return;
+    androidLinkStatus();profileSync.libraryPoll();
+    panel.showModal();
+  };
+  q('[data-close]').onclick=()=>panel.close();
+  q('[data-file]').onclick=()=>file.click();
+  function preview(){
+    const known=new Map(getAllLessons().map(l=>[l.id,l]));
+    existing=lessons.filter(l=>known.has(l.id)).map(l=>known.get(l.id));
+    const count=lessons.reduce((n,l)=>n+l.words.length,0);
+    q('[data-preview]').textContent=lessons[0].title+' · '+lessons.length+' ta dars · '+count+' ta so‘z'
+      +(existing.length?'\nYangilanadigan darslar · '+existing.map(l=>l.id).join(', '):'');
+    save.textContent=existing.length?'Yangilash':'Qo‘shish';
+    save.hidden=false;
+  }
+  file.onchange=async()=>{
+    const src=file.files[0];
+    if(!src)return;
+    save.hidden=true;
+    try{
+      if(src.size>8*1024*1024)throw Error('Faylni 8 MB dan kichik qismlarga ajrating.');
+      const raw=await src.text();
+      JSON.parse(raw);
+      lessons=parseScheduleLessonText(raw);
+      for(const lesson of lessons){
+        const original=JSON.parse(lesson.sourceJson);
+        if(!original.title || !Array.isArray(original.words) || original.words.length!==lesson.words.length)
+          throw Error('Dars nomini va words ro‘yxatidagi so‘zlarni tekshiring.');
+      }
+      preview();
+    }catch(e){q('[data-preview]').textContent=e instanceof SyntaxError?'JSON formatini tekshiring.':e.message;}
+    file.value='';
+  };
+  save.onclick=async()=>{
+    const old=JSON.stringify(existing);
+    preview();
+    if(JSON.stringify(existing)!==old)return;
+    const previous=state.customLessons;
+    const merged=new Map(previous.map(l=>[Number(l.id),l]));
+    for(const lesson of lessons){
+      const prior=merged.get(lesson.id);
+      if(prior?.sourceJson===lesson.sourceJson)continue;
+      const ids=new Map((prior?.words||[]).map(w=>[w.art+' '+w.de,w.id]));
+      for(const w of lesson.words) w.id=ids.get(w.art+' '+w.de)||w.id;
+      merged.set(lesson.id,lesson);
+    }
+    const before=new Set(getAllWords().map(w=>w.id));
+    save.disabled=true;
+    state.customLessons=[...merged.values()];
+    const saved=await persistImportRecovery(state);
+    save.disabled=false;
+    if(!saved){
+      state.customLessons=previous;
+      q('[data-preview]').textContent='Saqlanmadi. Telefonda bo‘sh joyni tekshiring.';
+      return;
+    }
+    reconcileLibrary(before);
+    writeState();
+    profileSync.flush().then(()=>androidLinkStatus());
+    if(state.activeTab==='practice')render({keepScroll:true});
+    save.hidden=true;q('[data-preview]').textContent='';
+    panel.close();
+    showToast('Dars telefonda saqlandi.','success');
+  };
+});
