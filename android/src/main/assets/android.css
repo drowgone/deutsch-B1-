@@ -64,6 +64,10 @@ html { scroll-padding-block:60px 82px }
 #app-root[data-motion-view] { width:100%;min-width:0;padding:12px 14px calc(var(--tabs-height) + 20px); overflow-wrap:anywhere }
 #phone-header,#phone-tabs { background:var(--bg-card);color:var(--text-main);z-index:40;flex:none }
 #phone-header { display:flex;align-items:center;gap:3px;position:sticky;top:0;height:54px;padding:0 12px;border-bottom:1px solid var(--border-color) }
+#phone-header.phone-tucked {transform:translateY(-100%);pointer-events:none}
+@media(prefers-reduced-motion:no-preference){
+  #phone-header {transition:transform .24s cubic-bezier(.2,.7,.3,1)}
+}
 #phone-header > button { display:grid;place-items:center;width:40px;height:42px;flex:none }
 #phone-header svg,.phone-shortcuts svg { width:20px;height:20px }
 #phone-header > strong { flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:17px;letter-spacing:-.02em }
@@ -190,7 +194,7 @@ body:has(#speech-captions:not([hidden])) #toast-container {bottom:calc(var(--tab
 #app-root .media-hub:not([data-mode]) [data-media=tv] .media-name::after {content:'Jonli efir'}
 @media(max-height:500px) {
   body {--tabs-height:52px}
-  #phone-header {position:static}
+  .phone-typing #phone-header {position:static}
   #phone-tabs button {flex-direction:row}
 }
 #app-root .focus-dashboard .focus-actions {width:100%;gap:5px}

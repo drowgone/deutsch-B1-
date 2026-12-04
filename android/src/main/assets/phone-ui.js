@@ -52,8 +52,30 @@
       }
     });
     const root=document.getElementById('app-root');
+    let lastTab, anchor=scrollY, tucked=false;
+    function setHeader(hidden, y=scrollY){
+      anchor=y;
+      if(tucked===hidden)return;
+      tucked=hidden;
+      top.classList.toggle('phone-tucked',hidden);
+    }
+    // Follow only page scroll. Ignore small reversals and saved-position jumps.
+    window.addEventListener('scroll',()=>{
+      const y=Math.max(0,scrollY);
+      if(y<54){setHeader(false,y);return;}
+      if(restoringPlace){anchor=y;return;}
+      if(tucked){
+        anchor=Math.max(anchor,y);
+        if(anchor-y>=10)setHeader(false,y);
+      }else{
+        anchor=Math.min(anchor,y);
+        if(y-anchor>=14)setHeader(true,y);
+      }
+    },{passive:true});
+    top.addEventListener('focusin',()=>setHeader(false));
     function sync(){
       const tab=root.dataset.motionView;
+      if(lastTab!==tab){lastTab=tab;setHeader(false);}
       sub.hidden=!study[tab];
       top.querySelector('strong').textContent=tab==='dashboard'?'Deutsch B1':study[tab]||tabs.find(t=>t[0]===tab)?.[1]||'Deutsch B1';
       top.querySelector('[data-add]').setAttribute('aria-label',tab==='vocab'?'So‘z qo‘shish':'Dars qo‘shish');
