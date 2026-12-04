@@ -1,0 +1,6 @@
+<resources>
+    <color name="widget_paper">#0f172a</color>
+    <color name="widget_chip">#1e293b</color>
+    <color name="widget_ink">#f8fafc</color>
+    <color name="widget_hint">#cbd5e1</color>
+</resources>

@@ -44,6 +44,16 @@ Dars fayli 8 MB gacha bo‘lishi mumkin. Bitta dars, darslar ro‘yxati yoki `{"
 
 > Kompyuter o‘chiq bo‘lsa, kartalar va dars importi ishlaydi. Jonli TV uchun internet kerak. Movie va ovozdan avtomatik subtitr olish uchun kompyuter ham ishlashi kerak. Server saqlaganini tasdiqlagach, yozuvning vaqtinchalik nusxasi telefondan olib tashlanadi. Android fondagi yuborishni kechiktirishi mumkin. Ilovani ochish navbatni yana tekshiradi.
 
+### Bosh ekran vidjetlari
+
+**Kartalar → Vidjetlar → ＋** orqali kerakli vidjetni tanlang va Android oynasida tasdiqlang. Yoki telefon bosh ekranidagi bo‘sh joyni bosib turib, **Vidjetlar → Deutsch B1** ni oching. Vidjetni bosib turib o‘lchamini o‘zgartirishingiz mumkin.
+
+- **Kun so‘zi** nemischa so‘zni artikli bilan ko‘rsatadi. Bosganda tarjima ochiladi yoki yashiriladi. **↗** shu so‘zni ilovada ochadi. So‘z mahalliy sana almashgach, Android vidjetni navbatdagi yangilashida o‘zgaradi.
+- **Fleshkartalar**, **Artikllar**, **Juftlik topish**, **Yozib yodlash**, **Tezkor test**, **SRS takrorlash** va **Gap konstruktori** bosh ekranda qisqa mashqlar beradi. **→** keyingi mashqqa o‘tadi. Sarlavha ilovada tegishli o‘yinni ochadi.
+- **⚙** orqali har bir nusxaning rang rejimi, til darajasi va qiyinligini alohida tanlang. **Kun so‘zi** uchun tarjimani dastlab yashirish mumkin.
+
+Vidjetlar ilova ochilganda lug‘at va SRS muddatlarini telefonga saqlab, oflayn ishlaydi. Vidjetdagi javoblar statistika va takrorlash jadvalini o‘zgartirmaydi.
+
 ### Android’da jonli TV
 
 Ekranga tegish ovozni o‘chiradi yoki yoqadi. **Jonli efirga qaytish** tugmasi orqaga surilgan efirni joriy nuqtaga olib keladi. Yozish vaqtida tezlik va vaqt bo‘ylab surish vaqtincha qulflanadi.

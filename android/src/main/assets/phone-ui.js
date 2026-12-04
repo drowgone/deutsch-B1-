@@ -291,7 +291,63 @@
       b.querySelector('span').textContent=labels[i];
     });
   }
+  const widgetMessage=(action,snapshot)=>prompt('deutsch-android',JSON.stringify({action,snapshot}));
+  let lastWidgetData, widgetTimer, widgetsReady=false;
+  function syncWidgets(){
+    clearTimeout(widgetTimer);
+    if(!widgetsReady)return;
+    const words=getAllWords().filter(w=>w.de&&w.uz).map(w=>[
+      String(w.id),w.de,w.uz,hasPracticeArticle(w)?w.art:'',w.level||'Shaxsiy',
+      wordDifficulty(w),state.srsMap?.[w.id]?.nextDate||''
+    ]);
+    const sentences=SENTENCE_BUILDER_DATA.map(s=>[s.id,s.tokens.join(' '),s.uz,'',s.level,
+      s.tokens.length<=6?'oson':s.tokens.length<=9?"o'rta":"qiyin",'']);
+    const data=JSON.stringify({theme:state.themeMode,words,sentences});
+    if(data!==lastWidgetData){
+      widgetMessage('widget-library',data);
+      lastWidgetData=data;
+    }
+  }
+  window.androidOpenWidget=()=>{
+    if(!widgetsReady)return;
+    const target=widgetMessage('widget-target');
+    if(!target)return;
+    if(target==='busy'||document.querySelector('dialog[open]')){
+      showToast('Avval joriy amalni yakunlang.','info');
+      return;
+    }
+    const {mode,key}=JSON.parse(target);
+    if(mode==='daily'){
+      summary=false;
+      localStorage.setItem('android-summary','false');
+      ui.wotdIndex=Math.max(0,getAllWords().findIndex(w=>String(w.id)===key));
+      state.activeTab='dashboard';
+    }else{
+      ui.practiceMode=mode;
+      state.activeTab='practice';
+    }
+    saveState();
+    render();
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      if(mode!=='daily'){scrollToPageTop();return;}
+      const card=document.querySelector('[data-layout-card=word]');
+      const next=card?.querySelector('[data-action=next-wotd]');
+      if(next&&String(getAllWords()[ui.wotdIndex]?.id)===key){
+        const title=next.previousElementSibling;
+        title.textContent='Kun so‘zi';
+        next.addEventListener('click',()=>{title.textContent='Tasodifiy so‘z';},{once:true});
+      }
+      card?.scrollIntoView({block:'center'});
+    }));
+  };
+  document.addEventListener('visibilitychange',syncWidgets);
   window.androidLayout=(root,tab)=>{
+    if(!widgetsReady){
+      widgetsReady=true;
+      setTimeout(androidOpenWidget,0);
+    }
+    clearTimeout(widgetTimer);
+    widgetTimer=setTimeout(syncWidgets,650);
     if(tab==='lessons'){
       const quiz=root.querySelector('[data-action=open-mastery-quiz]');
       const title=root.querySelector('h1');
@@ -315,6 +371,10 @@
       if(!bar)return;
       const fields=root.querySelector('#practice-filter-fields'),trigger=root.querySelector('#practice-filter-toggle');
       if(fields && trigger && !fields.querySelector('.phone-done')){
+        const widgets=element('button','phone-widgets',icon('layout-grid')+' Vidjetlar');
+        widgets.type='button';
+        widgets.onclick=()=>{syncWidgets();widgetMessage('widget-gallery');};
+        trigger.before(widgets);
         const summary=element('small','phone-filter-summary');
         summary.textContent=[...fields.querySelectorAll('select')].filter(s=>s.value!=='all')
           .map(s=>s.selectedOptions[0]?.textContent).filter(Boolean).join(' · ');

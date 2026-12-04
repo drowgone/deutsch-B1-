@@ -58,7 +58,23 @@ class MainActivity : Activity() {
     private var dark = false
     private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
 
+    private var widgetTarget: String? = null
+
+    private fun acceptWidget(intent: Intent) {
+        if (intent.action != StudyCards.OPEN) return
+        val id = intent.getIntExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID,0)
+        widgetTarget = StudyCards.target(this,id)
+        intent.action = null
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        acceptWidget(intent)
+        web.evaluateJavascript("window.androidOpenWidget?.()",null)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (savedInstanceState == null) acceptWidget(intent)
         dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         if (dark) setTheme(android.R.style.Theme_Material_NoActionBar)
         super.onCreate(savedInstanceState)
@@ -171,6 +187,15 @@ class MainActivity : Activity() {
                                 .setContentTitle(data.optString("title")).setContentText(data.optString("body"))
                                 .setContentIntent(open).setAutoCancel(true).build())
                         }
+                    }
+                    "widget-target" -> {
+                        result.confirm(if (recording && widgetTarget != null) "busy" else widgetTarget.orEmpty())
+                        widgetTarget = null
+                        return true
+                    }
+                    "widget-library" -> StudyCards.sync(this@MainActivity,data.getString("snapshot"))
+                    "widget-gallery" -> web.post {
+                        startActivity(Intent(this@MainActivity,WidgetGallery::class.java))
                     }
                     "library" -> {
                         val status = JSONObject(link.status())

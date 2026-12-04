@@ -1,0 +1,28 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background" android:orientation="vertical"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:paddingHorizontal="14dp" android:paddingBottom="10dp" android:background="@drawable/widget_paper">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="38dp" android:gravity="center_vertical">
+        <TextView android:id="@+id/w_badge" style="@style/WidgetType" android:layout_width="31dp"
+            android:layout_height="24dp" android:text="DE" android:textSize="11sp" android:textStyle="bold"
+            android:gravity="center" android:background="@drawable/widget_gold" android:textColor="#0f172a"/>
+        <TextView android:id="@+id/w_title" style="@style/WidgetType" android:layout_width="0dp"
+            android:layout_weight="1" android:layout_height="match_parent" android:paddingStart="8dp"
+            android:text="Deutsch B1" android:textSize="13sp" android:textColor="@color/widget_hint"/>
+        <TextView android:id="@+id/w_setup" style="@style/WidgetType" android:layout_width="40dp"
+            android:layout_height="match_parent" android:gravity="center" android:text="⚙︎"
+            android:textSize="21sp" android:contentDescription="Vidjet sozlamalari"/>
+    </LinearLayout>
+    <TextView android:id="@+id/w_prompt" style="@style/WidgetType" android:layout_height="0dp"
+        android:layout_weight="1" android:text="die Reise" android:textStyle="bold"
+        android:maxLines="5" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="14sp"
+        android:autoSizeMaxTextSize="25sp" android:autoSizeStepGranularity="1sp"/>
+    <LinearLayout android:id="@+id/w_row" android:layout_width="match_parent" android:layout_height="36dp">
+        <TextView android:id="@+id/w_one" style="@style/WidgetAction" android:text="Tarjimasi"/>
+        <TextView android:id="@+id/w_two" style="@style/WidgetAction" android:visibility="gone"/>
+        <TextView android:id="@+id/w_three" style="@style/WidgetAction" android:visibility="gone"/>
+        <TextView android:id="@+id/w_next" style="@style/WidgetType" android:layout_width="40dp"
+            android:layout_height="match_parent" android:text="→" android:gravity="center"
+            android:textSize="21sp" android:textColor="#0f172a" android:background="@drawable/widget_gold"/>
+    </LinearLayout>
+</LinearLayout>

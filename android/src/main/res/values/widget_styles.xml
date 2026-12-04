@@ -1,0 +1,32 @@
+<resources>
+    <style name="WidgetDay" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#d97706</item>
+    </style>
+    <style name="WidgetNight" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#fbbf24</item>
+    </style>
+    <style name="WidgetType">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:textColor">@color/widget_ink</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:includeFontPadding">false</item>
+    </style>
+    <style name="WidgetAction" parent="WidgetType">
+        <item name="android:maxLines">2</item>
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_marginEnd">4dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingHorizontal">3dp</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">11sp</item>
+        <item name="android:autoSizeMaxTextSize">14sp</item>
+        <item name="android:background">@drawable/widget_chip</item>
+    </style>
+</resources>
