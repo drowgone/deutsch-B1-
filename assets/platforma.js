@@ -3108,6 +3108,34 @@
     // =========================================================================
     // 5. SMART SCHEDULE LESSON PARSER (JSON OR MARKDOWN)
     // =========================================================================
+    function lessonContentKey(lesson) {
+      // Generated IDs differ between offline imports. Array order remains meaningful.
+      return JSON.stringify(lesson,(key,value)=>{
+        if(key==='id' || key==='sourceJson')return undefined;
+        if(typeof value==='string'){
+          if(key==='title' && value===lesson.id+'-dars')return '';
+          return value.normalize('NFC').trim().replace(/\s+/gu,' ');
+        }
+        if(value && typeof value==='object' && !Array.isArray(value))
+          return Object.fromEntries(Object.keys(value).sort().map(k=>[k,value[k]]));
+        return value;
+      });
+    }
+    function uniqueLessonImports(items) {
+      const known=getAllLessons();
+      const seen=new Set(known.map(lessonContentKey));
+      const unique=items.filter(item=>{
+        const key=lessonContentKey(item);
+        if(seen.has(key))return false;
+        seen.add(key);
+        const prior=known.find(l=>Number(l.id)===item.id);
+        const ids=new Map((prior?.words||[]).map(w=>[JSON.stringify([w.art,w.de]),w.id]));
+        for(const w of item.words)w.id=ids.get(JSON.stringify([w.art,w.de]))||w.id;
+        return true;
+      });
+      if(!unique.length)throw Error("Bu dars allaqachon mavjud. Qayta qo‘shilmadi.");
+      return unique;
+    }
     function parseScheduleLessonText(rawText) {
       const trimmed = rawText.trim();
       if (!trimmed) throw new Error("Matn bo'sh.");
@@ -3125,14 +3153,14 @@
           throw new Error("JSON ichida dars obyekti bo‘lishi kerak.");
         const reserved = new Set(list.map(l => Number(l.id)));
         let next = nextId;
-        const lessons = list.map(raw => {
+        const lessons = uniqueLessonImports(list.map(raw => {
           while (reserved.has(next)) next++;
           const lesson = normalizeLessonObj(raw,next);
           if (lesson.id === next) next++;
           // Retain fields outside the current lesson schema for backups and future readers.
           if (window.androidBase) lesson.sourceJson = JSON.stringify(raw);
           return lesson;
-        });
+        }));
         if (new Set(lessons.map(l=>l.id)).size !== lessons.length) throw Error("Dars raqamlari takrorlangan.");
         return lessons;
       }

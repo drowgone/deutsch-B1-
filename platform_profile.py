@@ -43,6 +43,35 @@ def library(profile, revision):
     return {"revision": digest} if digest == revision else {"revision": digest, "library": data}
 
 
+def lesson_key(lesson):
+    import unicodedata
+    def content(value, key=""):
+        if isinstance(value, dict):
+            return {k: content(v, k) for k,v in value.items() if k not in ("id", "sourceJson")}
+        if isinstance(value, list):
+            return [content(v) for v in value]
+        if isinstance(value, str):
+            if key == "title" and value == str(lesson.get("id")) + "-dars":
+                return ""
+            return " ".join(unicodedata.normalize("NFC", value).split())
+        return value
+    return json.dumps(content(lesson), sort_keys=True, ensure_ascii=False)
+
+
+def unique_lessons(items, previous):
+    # Keep the already-saved identity and word history. Do not erase historic duplicates.
+    seen = {lesson_key(x) for x in items if str(x["id"]) in previous}
+    result = []
+    for item in items:
+        key = lesson_key(item)
+        prior = previous.get(str(item["id"]))
+        if prior is None and key in seen:
+            continue
+        seen.add(key)
+        result.append(prior if prior and lesson_key(prior) == key else item)
+    return result
+
+
 def keyed(items):
     return {str(item["id"]) if isinstance(item, dict) and "id" in item
             else json.dumps(item, sort_keys=True, ensure_ascii=False): item for item in items}
@@ -112,7 +141,11 @@ def merge(before, value, current, path, initial):
             edited, result = keyed(value), keyed(current)
             if path[1] == "customLessons":
                 # Independent offline imports can both choose the next lesson number.
+                existing = {lesson_key(x) for x in result.values()}
                 for key, item in list(edited.items()):
+                    if key not in old and lesson_key(item) in existing:
+                        edited.pop(key)
+                        continue
                     if key not in old and key in result and item.get("title") != result[key].get("title"):
                         new = max(map(int, [*result, *edited])) + 1
                         edited.pop(key)
@@ -146,6 +179,7 @@ def apply_profile(payload):
         profile = read(db)
         track = any(c["path"][0] == "state" and (len(c["path"]) == 1 or c["path"][1] == "customLessons") for c in changes)
         before = obsidian_lessons.lessons(profile) if track else {}
+        previous = keyed(profile.get("state", {}).get("customLessons", [])) if track else {}
         for change in changes:
             path = change["path"]
             parent = profile
@@ -160,6 +194,8 @@ def apply_profile(payload):
                 parent.pop(key, None)
             else:
                 parent[key] = value
+        if track and isinstance(profile.get("state", {}).get("customLessons"), list):
+            profile["state"]["customLessons"] = unique_lessons(profile["state"]["customLessons"], previous)
         db.execute("INSERT OR REPLACE INTO profile (id, data) VALUES (1, ?)",
                    (json.dumps(profile, ensure_ascii=False, allow_nan=False),))
         db.execute("INSERT INTO applied (token) VALUES (?)", (token,))

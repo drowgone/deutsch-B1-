@@ -24,6 +24,21 @@ class LibraryTests(unittest.TestCase):
             self.assertEqual(b["readingText"]["id"], "rt_day_26")
             self.assertEqual(b["words"][0]["id"], "house")
 
+    def test_same_lesson_across_offline_clients(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(profile, "DATABASE", Path(temp)/"profile"):
+            def send(token, items):
+                profile.apply_profile({"token":token,"changes":[
+                    {"path":["state","customLessons"],"before":[],"value":items}]})
+            first = {"id":25,"title":"Zu Hause","words":[{"de":"Haus","id":"old"}]}
+            duplicate = {"title":"Zu  Hause","id":30,"sourceJson":"{}","words":[{"id":"new","de":"Haus"}]}
+            send("desktop", [first, duplicate])
+            send("phone", [duplicate])
+            send("retry-new-id", [dict(duplicate,id=25)])
+            self.assertEqual(profile.load_profile()["state"]["customLessons"], [first])
+            other = dict(duplicate, words=[{"id":"other","de":"Tür"}])
+            send("other", [other])
+            self.assertEqual(len(profile.load_profile()["state"]["customLessons"]), 2)
+
     def test_library_syncs_statistics_but_ignores_timer(self):
         data = {"state": {"customWords": [], "studyStats": {}}}
         rev = profile.library(data, "")["revision"]

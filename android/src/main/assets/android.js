@@ -161,6 +161,8 @@ document.addEventListener('DOMContentLoaded',()=>{
   }
   save.onclick=async()=>{
     const old=JSON.stringify(existing);
+    try{lessons=uniqueLessonImports(lessons);}
+    catch(e){save.hidden=true;q('[data-preview]').textContent=e.message;return;}
     preview();
     if(JSON.stringify(existing)!==old)return;
     const previous=state.customLessons;
