@@ -2624,9 +2624,11 @@
       if (!element || motionPreference.matches || document.hidden) return;
       const rect = element.getBoundingClientRect();
       const top = (document.querySelector('header')?.getBoundingClientRect().bottom || 0) + 24;
-      if ((rect.top < top || rect.bottom > innerHeight - 64) && performance.now() - session.lastScrollAt > 700) {
+      const bottom = window.androidBase && captionPanel.offsetHeight
+        ? captionPanel.getBoundingClientRect().top - 12 : innerHeight - 64;
+      if ((rect.top < top || rect.bottom > bottom) && performance.now() - session.lastScrollAt > 700) {
         session.lastScrollAt = performance.now();
-        window.scrollBy({ top: rect.top - Math.max(top, innerHeight * .42), behavior: 'smooth' });
+        window.scrollBy({ top: rect.top - Math.max(top, Math.min(innerHeight * .42, bottom - rect.height)), behavior: 'smooth' });
       }
     }
 

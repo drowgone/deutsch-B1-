@@ -96,9 +96,41 @@
     el.innerHTML=markup;
     return el;
   }
+  function mountSpeechBar(){
+    const panel=document.getElementById('speech-captions');
+    const line=panel.querySelector('#caption-line'), pause=panel.querySelector('#caption-pause');
+    pause.before(panel.querySelector('#caption-rate'));
+    // Keep the existing speech handlers and their accessible button text.
+    new MutationObserver(()=>{
+      pause.classList.toggle('phone-resume',!!activeSpeechSession?.paused);
+    }).observe(pause,{childList:true});
+
+    // Only scroll the caption, never the page, when a phrase exceeds three lines.
+    let phrase;
+    function follow(){
+      if(panel.hidden)return;
+      if(phrase!==line.firstElementChild){
+        phrase=line.firstElementChild;
+        line.scrollTop=0;
+      }
+      if(line.scrollHeight<=line.clientHeight)return;
+      const word=line.querySelector('[aria-current=true]');
+      if(!word)return;
+      const top=word.offsetTop-3, bottom=word.offsetTop+word.offsetHeight+3;
+      if(top<line.scrollTop)line.scrollTop=top;
+      else if(bottom>line.scrollTop+line.clientHeight)line.scrollTop=bottom-line.clientHeight;
+    }
+    new MutationObserver(follow).observe(line,{subtree:true,childList:true,attributeFilter:['aria-current']});
+    new ResizeObserver(()=>{
+      document.body.style.setProperty('--speech-height',panel.offsetHeight+'px');
+      follow();
+    }).observe(panel);
+  }
+
   let summary=localStorage.getItem('android-summary')==='true';
   let filtersOpen=false;
   document.addEventListener('DOMContentLoaded',()=>{
+    mountSpeechBar();
     const top=element('header','',`
       <button data-nav="dashboard" class="phone-logo" aria-label="Bosh sahifa">DE</button>
       <strong></strong>
