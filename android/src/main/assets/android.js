@@ -19,6 +19,27 @@
     if(event==='error' && remote && !begun){speak(current,true);return;}
     current['on'+event]?.({name:'word',charIndex});
   };
+  let alarmKey,waiting=false,reminder,hideReminder,nextReminder;
+  function remind(){
+    clearTimeout(hideReminder);clearTimeout(nextReminder);
+    reminder?.remove();
+    if(!waiting || document.hidden)return;
+    reminder=document.createElement('div');
+    reminder.id='phone-break-ready';
+    reminder.setAttribute('role','status');
+    reminder.textContent='Tanaffus tugadi. Keyingi siklni boshlash uchun ekranga teging.';
+    (document.querySelector('dialog[open]')||document.body).append(reminder);
+    hideReminder=setTimeout(()=>reminder.remove(),8000);
+    nextReminder=setTimeout(remind,30000);
+  }
+  window.androidBreakState=({end,enabled,last,waiting:ready})=>{
+    const key=JSON.stringify([end,enabled,last]);
+    if(key!==alarmKey){send('break-alarm',{end,enabled,last});alarmKey=key;}
+    if(waiting!==ready){waiting=ready;remind();}
+  };
+  document.addEventListener('visibilitychange',remind);
+  window.addEventListener('focus',remind);
+  window.addEventListener('blur',remind);
   window.androidNotice={
     allowed:send('notice-status')==='true',
     show:(title,body)=>send('notice',{title,body}),
@@ -37,7 +58,7 @@
     document.documentElement.classList.toggle('tv-pip',active);
     if(active){
       document.querySelectorAll(':popover-open').forEach(p=>p.hidePopover());
-      document.querySelectorAll('dialog[open]').forEach(d=>d.close());
+      document.querySelectorAll('dialog[open]:not(#focus-rest)').forEach(d=>d.close());
     }
   };
   window.androidStopTV=()=>document.querySelector('[data-tv-record][aria-pressed=true]')?.click();
@@ -69,7 +90,8 @@
     return box;
   };
   window.androidBack=()=>{
-    const floating=document.querySelector(':popover-open');
+    if(document.querySelector('#focus-rest[open]'))return true;
+    const floating=CSS.supports('selector(:popover-open)') && document.querySelector(':popover-open');
     if(floating){document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));return true;}
     const menu=document.querySelector('.tv-context:not([hidden]),.movie-context:not([hidden])');
     if(menu){menu.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));return true;}

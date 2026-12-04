@@ -343,3 +343,6 @@ body #toast-container .motion-toast {max-width:100%;overflow-wrap:anywhere;borde
 @media(prefers-reduced-motion:no-preference){
   body :is(#wifi-dialog,#android-library)[open],body div[id$="-modal"][role=dialog]:not(.hidden)>div:first-child {animation:phone-up .22s ease-out}
 }
+html[data-phone-sauce-off] #tomato-liquid {display:none!important}
+#phone-break-ready {position:fixed;z-index:2147483647;inset:auto 12px calc(var(--tabs-height,0px) + 16px);margin:auto;max-width:420px;background:var(--bg-card);color:var(--text-main);border:1px solid var(--border-color);border-inline-start:4px solid #f59e0b;border-radius:14px;padding:14px 16px;font-size:14px;font-weight:650;box-shadow:0 8px 30px #02061740}
+@media(prefers-reduced-motion:no-preference){#phone-break-ready {animation:phone-up .24s ease-out}}

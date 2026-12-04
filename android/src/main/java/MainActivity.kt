@@ -130,6 +130,7 @@ class MainActivity : Activity() {
                 if (url != origin || message != "deutsch-android") return false
                 val data = JSONObject(value)
                 when (data.optString("action")) {
+                    "break-alarm" -> BreakAlarm.schedule(this@MainActivity,data.optLong("end"),data.optBoolean("last"),data.optBoolean("enabled"))
                     "clear-notice" -> getSystemService(NotificationManager::class.java).cancel(8)
                     "notice-status" -> {
                         result.confirm(noticesAllowed().toString())
@@ -434,6 +435,8 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        BreakAlarm.foreground = true
+        BreakAlarm.clear(this)
         web.evaluateJavascript("if(window.androidNotice) { androidNotice.allowed=${noticesAllowed()}; if(document.querySelector('[data-motion-view]')) syncFocusTimer(); }", null)
     }
 
@@ -492,6 +495,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        BreakAlarm.foreground = false
         previewId?.let { sampleEvent(it,"done") }
         val selector = if (recording) "video:not(.tv-console video)" else "video"
         web.evaluateJavascript("document.querySelectorAll('$selector').forEach(v=>v.pause());window.stopGermanSpeech?.();", null)

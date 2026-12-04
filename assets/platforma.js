@@ -1516,6 +1516,7 @@
       }));
       if (subtitles) local.subtitles = subtitles;
       const shared = await profileSync.start({...journal?.baseline,...local},journal,entry => persistBrowserValue(journalKey,entry));
+      if(window.androidBase)shared.workspace=workspace;
       applySharedProfile(shared);
       if (profileSync.available && shared.state) await persistImportRecovery(state);
       profileSync.activate(currentProfile());
@@ -6034,6 +6035,11 @@
       restDialog.style.setProperty('--rest-angle', `${left * 1.2}deg`);
       if (!restDialog.open) {
         if (activeSpeechSession) stopGermanSpeech();
+        if(window.androidBase){
+          document.querySelector('.phone-lesson-player.movie-expanded > button')?.click();
+          document.querySelector('.lesson-video iframe')?.remove();
+          document.activeElement?.blur?.();
+        }
         const mediaHub = document.querySelector('#movie-view[data-mode]');
         if (mediaHub) {
           const host = mediaHub.parentElement;
@@ -6115,11 +6121,17 @@
 
     function syncFocusTimer() {
       const total = focusSeconds();
-      const themeActive = pomodoro && setStarted && !setFinished();
+      const sauce = !window.androidBase || localStorage.phoneSauce !== 'off';
+      document.documentElement.toggleAttribute('data-phone-sauce-off',!sauce);
+      const themeActive = sauce && pomodoro && setStarted && !setFinished();
+      window.androidBreakState?.({
+        end: pomodoro && breakEnabled ? (rest?.end || (focusRun ? focusRun.end+300000 : 0)) : 0,
+        enabled:timerNoticesEnabled(), last:cyclesDone+1>=cycleTarget, waiting:awaitingReturn
+      });
       document.documentElement.toggleAttribute('data-tomato-session', themeActive);
       document.documentElement.toggleAttribute('data-tomato-paused', themeActive && !focusRun && !rest);
-      document.documentElement.toggleAttribute('data-tomato-preview', pomodoro && !setStarted);
-      const dripsEnabled = workspace.tomatoDripsEnabled !== false;
+      document.documentElement.toggleAttribute('data-tomato-preview', sauce && pomodoro && !setStarted);
+      const dripsEnabled = window.androidBase ? sauce : workspace.tomatoDripsEnabled !== false;
       document.documentElement.toggleAttribute('data-tomato-drips-off', !dripsEnabled);
       syncRest();
       const paused = !ui.timerRunning && focusRemainingMs > 0 && focusRemainingMs < total * 1000;
@@ -6149,7 +6161,7 @@
       }
       for (const timer of document.querySelectorAll(".focus-timer")) {
         timer.dataset.focusMode = pomodoro ? 'pomodoro' : 'normal';
-        timer.toggleAttribute('data-tomato-timer', pomodoro && !footerTimer.contains(timer));
+        timer.toggleAttribute('data-tomato-timer', sauce && pomodoro && !footerTimer.contains(timer));
         const modeButton = timer.querySelector('.focus-tomato');
         modeButton?.setAttribute('aria-pressed', String(pomodoro));
         if (modeButton) {
@@ -6180,8 +6192,9 @@
           breakButton.setAttribute('aria-pressed', String(breakEnabled));
           const dripsButton = timer.querySelector('[data-action="timer-drips"]');
           dripsButton.hidden = !pomodoro;
+          if(window.androidBase)dripsButton.setAttribute('aria-label','Kartalardagi sous effektlari');
           dripsButton.setAttribute('aria-pressed', String(dripsEnabled));
-          dripsButton.title = dripsEnabled ? 'Sous tomchilarini to‘xtatish' : 'Sous tomchilarini yoqish';
+          dripsButton.title = window.androidBase ? (sauce?'Sousni o‘chirish':'Sousni yoqish') : dripsEnabled ? 'Sous tomchilarini to‘xtatish' : 'Sous tomchilarini yoqish';
         }
         const progress = timer.querySelector('[data-focus-progress]');
         progress.max = total;
@@ -6375,9 +6388,10 @@
         if (setFinished()) {
           playTimerCue('timerPomoDone');
           const message = `Pomodoro to‘plami yakunlandi: ${cycleTarget}/${cycleTarget} sikl bajarildi.`;
-          showToast(message,'success'); sendFocusNotice('Pomodoro · To‘plam yakunlandi',message); return;
+          showToast(message,'success'); if(!window.androidBase || !breakEnabled)sendFocusNotice('Pomodoro · To‘plam yakunlandi',message); return;
         }
         if (awaitingReturn) {
+          if(window.androidBase)return;
           const message = 'Platformaga qayting yoki sahifada harakat qiling. Keyingi 25 daqiqalik seans boshlanadi.';
           showToast('Tanaffus tugadi. ' + message,'success');
           sendFocusNotice('Pomodoro · Tanaffus tugadi',message);
@@ -6651,10 +6665,11 @@
     }
 
     function resumeOnReturn() {
-      if (awaitingReturn && !document.hidden && document.hasFocus()) toggleTimer();
+      if (awaitingReturn && !document.hidden && (window.androidBase || document.hasFocus())) toggleTimer();
     }
     for (const type of ['pointermove','pointerdown','keydown']) {
       document.addEventListener(type,event => {
+        if(window.androidBase && (event.type==='pointermove' && !event.buttons || event.repeat))return;
         if (!event.isTrusted || !awaitingReturn || event.target.closest?.('[data-action="timer-toggle"],[data-action="timer-reset"]')) return;
         resumeOnReturn();
       },{passive:true});
@@ -6663,7 +6678,7 @@
       if (document.hidden || !currentPlace) return;
       await refreshStoredFocusTimer();
       updateFocusClock();
-      resumeOnReturn();
+      if(!window.androidBase)resumeOnReturn();
     }
     document.addEventListener("visibilitychange",refreshOnReturn);
     window.addEventListener("focus",refreshOnReturn);
@@ -7258,6 +7273,12 @@
         if (!pomodoro) editNormalClock(actionEl);
       } else if (action === "timer-drips") {
         if (!pomodoro) return;
+        if(window.androidBase){
+          localStorage.phoneSauce=localStorage.phoneSauce==='off'?'on':'off';
+          syncFocusTimer();
+          showToast(localStorage.phoneSauce==='on'?'Sous effektlari yoqildi':'Sous effektlari o‘chirildi');
+          return;
+        }
         workspace.tomatoDripsEnabled = workspace.tomatoDripsEnabled === false;
         writeWorkspace();
         syncFocusTimer();
