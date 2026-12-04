@@ -1,16 +1,23 @@
 (() => {
   const send=(action,data={})=>prompt('deutsch-android',JSON.stringify({action,...data}));
-  let serial=0, current;
+  let serial=0, current, remote=false, begun=false;
+  function speak(utter,localOnly=false){
+    current=utter;begun=false;
+    remote=send('speak',{id:++serial,text:utter.text,rate:utter.rate,localOnly})==='true' && !localOnly;
+  }
   Object.defineProperty(window,'SpeechSynthesisUtterance',{value:class {
     constructor(text){this.text=text;}
   }});
   Object.defineProperty(window,'speechSynthesis',{value:{
     getVoices:()=>[],
-    speak(utter){current=utter;send('speak',{id:++serial,text:utter.text,rate:utter.rate});},
+    speak,
     cancel(){current=null;send('stop');}
   }});
   window.androidSpeech=(id,event,charIndex)=>{
-    if(id===serial)current?.['on'+event]?.({name:'word',charIndex});
+    if(id!==serial || !current)return;
+    if(event==='start')begun=true;
+    if(event==='error' && remote && !begun){speak(current,true);return;}
+    current['on'+event]?.({name:'word',charIndex});
   };
   window.androidNotice={
     allowed:send('notice-status')==='true',

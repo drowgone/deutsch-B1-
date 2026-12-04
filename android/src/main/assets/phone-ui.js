@@ -47,7 +47,7 @@
     };
     function render(){
       stop();
-      q('p').textContent=online?'Matn nutq xizmatiga yuboriladi. Birinchi namuna internet tezligiga bog‘liq.':'Matn telefonda o‘qiladi. Internet kerak emas.';
+      q('p').textContent=online?'Matn nutq xizmatiga yuboriladi. Internet uzilsa, oflayn jufti ishlaydi. Aloqa qaytsa, onlayn o‘qish davom etadi.':'Matn telefonda o‘qiladi. Internet bo‘lsa ham tanlangan ovoz o‘zgarmaydi.';
       [...q('.voice-modes').children].forEach((b,i)=>{
         b.setAttribute('aria-pressed',String(online===!!i));
         b.onclick=()=>{online=!!i;render();};

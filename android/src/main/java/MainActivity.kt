@@ -197,7 +197,9 @@ class MainActivity : Activity() {
                     "save-voice" -> {
                         stopPreview()
                         val name=data.optString("name")
-                        if(voices.any { it.name==name })voicePrefs.edit().putString("voice",name).apply()
+                        voices.find { it.name==name }?.let {
+                            voicePrefs.edit().putString("voice",name).putBoolean("network",it.isNetworkConnectionRequired).apply()
+                        }
                         chooseVoice()
                     }
                     "install-voices" -> runCatching {
@@ -207,8 +209,12 @@ class MainActivity : Activity() {
                     "speak" -> {
                         val id = data.getInt("id").toString()
                         speech?.setSpeechRate(data.optDouble("rate", 1.0).toFloat())
-                        if (!chooseVoice() || speech?.speak(data.getString("text"), TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS)
+                        val selected = chooseVoice(online = !data.optBoolean("localOnly") && internetAvailable())
+                        val remote = selected && speech?.voice?.isNetworkConnectionRequired == true
+                        if (!selected || speech?.speak(data.getString("text"), TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS)
                             speechEvent(id, "error")
+                        result.confirm(remote.toString())
+                        return true
                     }
                 }
                 result.confirm("")
@@ -271,15 +277,28 @@ class MainActivity : Activity() {
             .thenBy { it.name.endsWith("-language") }.thenBy { it.name })
     }
 
-    private fun chooseVoice(name: String? = voicePrefs.getString("voice", null)): Boolean {
+    private fun internetAvailable(): Boolean {
+        val cm = getSystemService(android.net.ConnectivityManager::class.java)
+        return cm.getNetworkCapabilities(cm.activeNetwork)
+            ?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    }
+
+    private fun voiceFamily(name: String) =
+        name.lowercase(Locale.ROOT).replace(Regex("[-_](network|local|online|offline)$"), "")
+
+    private fun chooseVoice(name: String? = voicePrefs.getString("voice", null),
+                            online: Boolean = internetAvailable()): Boolean {
         val engine = speech ?: return false
         if (voices.isEmpty()) refreshVoices()
         val chosen = voices.find { it.name == name }
-        val cm = getSystemService(android.net.ConnectivityManager::class.java)
-        val online = cm.getNetworkCapabilities(cm.activeNetwork)
-            ?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
-        val options = listOfNotNull(chosen?.takeIf { !it.isNetworkConnectionRequired || online }) +
-            voices.filterNot { it.isNetworkConnectionRequired }
+        val local = voices.filterNot { it.isNetworkConnectionRequired }
+        val twin = local.find { name != null && voiceFamily(it.name)==voiceFamily(name) }
+        // An explicit offline preference is pinned. Never rewrite it on a network change.
+        val pinned = chosen?.isNetworkConnectionRequired == false ||
+            (chosen==null && name!=null && name==voicePrefs.getString("voice",null) &&
+                !voicePrefs.getBoolean("network",name.endsWith("-network")))
+        val options = if(pinned) listOfNotNull(chosen) else
+            listOfNotNull(chosen?.takeIf { online }, twin) + local
         engine.setPitch(1f)
         return options.any { engine.voice?.name == it.name || engine.setVoice(it) == TextToSpeech.SUCCESS }
     }
