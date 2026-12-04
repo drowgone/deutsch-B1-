@@ -12,7 +12,7 @@ android {
         minSdk 28
         targetSdk 34
         versionCode 25
-        versionName "3.0"
+        versionName "3.0.1"
     }
     sourceSets.main.assets.srcDir(layout.buildDirectory.dir('shared'))
 }
@@ -20,6 +20,6 @@ android {
 tasks.register('copyPlatform', Sync) {
     into layout.buildDirectory.dir('shared')
     from('../index.html')
-    from('../assets') { into 'assets' }
+    from('../assets') { into 'assets'; exclude 'base-lessons.js' }
 }
 preBuild.dependsOn copyPlatform

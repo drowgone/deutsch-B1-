@@ -247,3 +247,47 @@ document.addEventListener('DOMContentLoaded',()=>{
     showToast('Dars telefonda saqlandi.','success');
   };
 });
+
+// Do not activate the profile writer or render bundled lessons before enrollment.
+window.firstPhoneProfile = async hasCache => {
+  const paired=()=>JSON.parse(prompt('deutsch-android','{"action":"library"}')).paired;
+  const cacheKey='phone-base-lessons-v1';
+  const cached=JSON.parse(localStorage.getItem(cacheKey)||'null');
+  if(hasCache && paired() && Array.isArray(cached)){
+    BUILTIN_LESSONS.push(...cached);
+    return;
+  }
+  const welcome=document.createElement('dialog');
+  welcome.id='phone-welcome';
+  welcome.setAttribute('aria-labelledby','phone-welcome-title');
+  welcome.innerHTML=`<strong>Deutsch B1</strong><h1 id="phone-welcome-title">Kompyuterga ulang</h1>
+    <p>Darslar, so‘zlar va filmlar birinchi ulanishdan keyin ko‘rinadi.</p>
+    <p>Ikkala qurilmani bir Wi-Fi tarmog‘iga ulang. Kompyuterda «Wi-Fi → Telefon ulash»ni bosing.</p>
+    <button type="button">Platformaga ulash</button><p role="status"></p>`;
+  document.body.append(welcome);
+  welcome.oncancel=e=>e.preventDefault();
+  welcome.querySelector('button').onclick=openWifi;
+  welcome.showModal();
+  const status=welcome.querySelector('[role=status]');
+  while(true){
+    if(!document.hidden && paired()){
+      status.textContent='Platformadan ma’lumotlar olinmoqda…';
+      try{
+        const response=await fetch(androidBase+'/api/study-profile?first-phone-profile',{
+          headers:{'X-Deutsch-Profile':'1'},cache:'no-store',signal:AbortSignal.timeout(10000)
+        });
+        if(!response.ok)throw Error();
+        const profile=await response.json();
+        if(!Array.isArray(profile?.baseLessons))throw Error();
+        localStorage.setItem(cacheKey,JSON.stringify(profile.baseLessons));
+        BUILTIN_LESSONS.push(...profile.baseLessons);
+        delete profile.baseLessons;
+        welcome.close();welcome.remove();
+        return profile;
+      }catch{
+        status.textContent='Platforma javobi kutilmoqda. Ulanish avtomatik takrorlanadi.';
+      }
+    }
+    await new Promise(resolve=>setTimeout(resolve,2000));
+  }
+};

@@ -347,6 +347,14 @@ html[data-phone-sauce-off] #tomato-liquid {display:none!important}
 #phone-break-ready {position:fixed;z-index:2147483647;inset:auto 12px calc(var(--tabs-height,0px) + 16px);margin:auto;max-width:420px;background:var(--bg-card);color:var(--text-main);border:1px solid var(--border-color);border-inline-start:4px solid #f59e0b;border-radius:14px;padding:14px 16px;font-size:14px;font-weight:650;box-shadow:0 8px 30px #02061740}
 @media(prefers-reduced-motion:no-preference){#phone-break-ready {animation:phone-up .24s ease-out}}
 
+#phone-welcome {margin:auto;width:min(360px,92vw);padding:22px;border-radius:20px;
+  background:var(--bg-card);color:var(--text-main);border:1px solid var(--border-color)}
+#phone-welcome::backdrop {background:var(--bg-subtle,#f1f5f9)}
+#phone-welcome strong {font-size:13px}
+#phone-welcome h1 {margin:8px 0;font-size:22px;font-weight:800}
+#phone-welcome p:not(:empty) {margin:10px 0;font-size:14px;line-height:1.55}
+#phone-welcome button {width:100%;margin-top:8px;padding:12px;border-radius:12px;
+  background:#fbbf24;color:#0f172a;font-weight:700}
 #app-root .practice-sidebar:has(.phone-widgets) {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0}
 #practice-filter-toggle {grid-column:1;grid-row:1}
 #practice-filter-fields {grid-column:1/-1}

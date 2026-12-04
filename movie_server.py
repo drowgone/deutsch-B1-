@@ -529,7 +529,10 @@ class Handler(BaseHTTPRequestHandler):
                 if self.mobile:
                     profile.pop("workspace", None)
                 query = urlsplit(self.path).query
-                if query.startswith("library="):
+                if self.mobile and query == "first-phone-profile":
+                    source = (ROOT / "assets/base-lessons.js").read_text(encoding="utf-8")
+                    profile["baseLessons"] = json.loads(source.removeprefix("window.desktopBaseLessons = ").strip().removesuffix(";"))
+                elif query.startswith("library="):
                     profile = platform_profile.library(profile, query[8:])
                 elif query == "focus-timer":
                     profile = {"focusTimer": profile.get("workspace", {}).get("focusTimer")}

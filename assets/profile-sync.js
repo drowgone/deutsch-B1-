@@ -68,14 +68,14 @@ const profileSync = (() => {
     return flight;
   }
 
-  async function start(local, journal, write) {
+  async function start(local, journal, write, firstProfile) {
     if (!available) return local;
     saveJournal = write;
     baseline = journal?.baseline || {};
     pending = journal?.pending;
     view = jsonCopy(local);
     try {
-      let remote = await request();
+      let remote = firstProfile ?? await request();
       if (remote.workspace?.backupResume) {
         pending = undefined;
         baseline = view = jsonCopy(remote);
