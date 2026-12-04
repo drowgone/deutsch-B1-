@@ -12,6 +12,7 @@
   window.androidSpeech=(id,event,charIndex)=>{
     if(id===serial)current?.['on'+event]?.({name:'word',charIndex});
   };
+  window.androidImmersive=active=>send('immersive',{active});
   window.androidNavigate=tab=>document.querySelector('#platform-header [data-nav="'+tab+'"]')?.click();
   window.androidBack=()=>{
     const floating=document.querySelector(':popover-open');
@@ -33,10 +34,11 @@
       const tab=root.dataset.motionView;
       if(!tab)return;
       localStorage.setItem('android-tab',tab);
-      send('view',{tab,dark:document.documentElement.classList.contains('dark')});
+      send('view',{tab,mode:state.themeMode,title:themeToggle.title,dark:document.documentElement.classList.contains('dark')});
     }
     new MutationObserver(sync).observe(root,{attributes:true,attributeFilter:['data-motion-view']});
     new MutationObserver(sync).observe(document.documentElement,{attributes:true,attributeFilter:['class']});
+    new MutationObserver(sync).observe(themeToggle,{attributes:true,attributeFilter:["title"]});
     sync();
   });
 })();
@@ -49,6 +51,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     <div class="library-title"><h2 id="library-title">Dars qo‘shish</h2>
       <button type="button" aria-label="Yopish" data-close>×</button></div>
     <div class="library-status" role="status"></div>
+    <button type="button" data-wifi>Wi-Fi orqali ulash</button>
     <p>So‘zlar Kartalarga qo‘shiladi. To‘liq dars va TV yozuvlari kompyuter bilan bir Wi-Fi tarmog‘ida avtomatik yuboriladi.</p>
     <input type="file" accept=".json,application/json" hidden>
     <button type="button" data-file>JSON fayl tanlash</button>
@@ -71,6 +74,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     androidLinkStatus();profileSync.libraryPoll();
     panel.showModal();
   };
+  q('[data-wifi]').onclick=()=>{panel.close();openWifi();};
   q('[data-close]').onclick=()=>panel.close();
   q('[data-file]').onclick=()=>file.click();
   function preview(){

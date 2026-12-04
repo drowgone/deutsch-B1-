@@ -726,6 +726,8 @@ class Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError):
                 pass
             return
+        if path == "/api/pair" and not self.mobile:
+            return mobile_link.desktop(self)
         if path == "/api/study-profile":
             return self.study_profile(body)
         if path == "/api/status" and self.command in {"GET", "HEAD"}:

@@ -16,9 +16,10 @@ function mobileFullscreen(panel, signal, manageIdle = true) {
     timeout = setTimeout(hide,2400);
   }
   function sync() {
-    const next = touch.matches && (document.fullscreenElement === panel || panel.classList.contains('movie-expanded'));
+    const next = (window.androidImmersive || touch.matches) && (document.fullscreenElement === panel || panel.classList.contains('movie-expanded'));
     if (active === next) return;
     active = next;
+    window.androidImmersive?.(active);
     panel.classList.toggle('mobile-full',active);
     clearTimeout(timeout);
     if (active) {
@@ -42,7 +43,7 @@ function mobileFullscreen(panel, signal, manageIdle = true) {
   document.addEventListener('fullscreenchange',sync,{signal});
   signal.addEventListener('abort',() => {
     clearTimeout(timeout);
-    if (active) { try { window.screen.orientation?.unlock?.(); } catch {} }
+    if (active) { window.androidImmersive?.(false); try { window.screen.orientation?.unlock?.(); } catch {} }
   },{once:true});
   return {sync,reveal};
 }

@@ -1,0 +1,15 @@
+#wifi-dialog { margin:auto; padding:18px; width:min(390px,94vw); border-radius:18px; background:var(--bg-card,#fff); color:#0f172a; border:1px solid #cbd5e1; box-shadow:0 20px 64px #02061744; font-size:14px }
+#wifi-dialog::backdrop { background:#02061780; backdrop-filter:blur(4px) }
+#wifi-dialog div { display:flex; align-items:center; justify-content:space-between; gap:10px }
+#wifi-dialog h2 { font-weight:800; font-size:17px }
+#wifi-dialog p:not(:empty),#wifi-dialog details { margin:10px 0; line-height:1.55 }
+#wifi-dialog [data-close] { width:34px; height:34px; font-size:22px }
+#wifi-dialog [role=status],#wifi-dialog section { font-size:12px; font-weight:600 }
+#wifi-dialog section div { border-top:1px solid #94a3b840; margin-top:10px; padding-top:8px }
+#wifi-dialog section button { padding:6px; color:#be123c }
+#wifi-dialog input { background:transparent; padding:8px; width:100% }
+#wifi-dialog [data-code]:not([hidden]) { display:block; background:#0f172a; color:#fcd34d; text-align:center; font:bold clamp(14px,4.5vw,21px) monospace; border-radius:12px; padding:14px 2px }
+#wifi-dialog [data-action-wifi] { width:100%; padding:11px; border-radius:12px; color:#0f172a; background:#fbbf24; font-weight:750 }
+.dark #wifi-dialog { color:#f1f5f9; background:#1e293b; border-color:#475569 }
+.dark #wifi-dialog section button { color:#fda4af }
+@media(prefers-reduced-motion:no-preference){ #wifi-dialog[open] { animation:wifiEnter .28s ease-out } @keyframes wifiEnter { from { opacity:0; transform:translateY(8px) } } }

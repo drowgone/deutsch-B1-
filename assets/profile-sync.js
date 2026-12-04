@@ -166,11 +166,14 @@ const profileSync = (() => {
       if (keys.some(k => !same(checkpoint?.[k],state[k]) || !same(baseline.state?.[k],state[k]))) return;
       if (keys.some(k => !same(state[k],result.library[k]))) {
         const before = new Set(getAllWords().map(w => w.id));
+        const contentChanged = keys.some(k => k !== 'themeMode' && !same(state[k],result.library[k]));
         Object.assign(state,result.library);
+        applyTheme();
         baseline = {...baseline,state:{...baseline.state,...jsonCopy(result.library)}};
         view = {...view,state:{...view.state,...jsonCopy(result.library)}};
         persistImportRecovery(state);
         saveJournal({baseline});
+        if (!contentChanged) { revision = result.revision; return; }
         reconcileLibrary(before);
         if (state.activeTab !== 'movie') render({keepScroll:true});
         showToast('Darslar va lug‘at yangilandi.');

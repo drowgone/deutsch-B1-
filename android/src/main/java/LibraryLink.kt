@@ -10,6 +10,8 @@ import org.json.JSONObject
 import java.io.*
 import java.net.*
 import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.security.cert.CertificateFactory
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -32,18 +34,69 @@ class LibraryLink private constructor(private val context: Context) {
     private val workers = Executors.newFixedThreadPool(14)
     private val uploader = Executors.newSingleThreadScheduledExecutor()
     private val settings = context.getSharedPreferences("link", 0)
-    private val config by lazy { JSONObject(File(files, "pair.json").readText()) }
-    private val cert by lazy {
-        CertificateFactory.getInstance("X.509").generateCertificate(config.getString("cert").byteInputStream())
-    }
-    private val tls by lazy {
-        val keys = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
-            load(null, null)
-            setCertificateEntry("desktop", cert)
+    private class Peer(val config: JSONObject) {
+        val cert = CertificateFactory.getInstance("X.509")
+            .generateCertificate(config.getString("cert").byteInputStream())
+        val tls by lazy {
+            val keys = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+                load(null, null)
+                setCertificateEntry("desktop", cert)
+            }
+            val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+            trust.init(keys)
+            SSLContext.getInstance("TLS").apply { init(null, trust.trustManagers, null) }.socketFactory
         }
-        val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
-        trust.init(keys)
-        SSLContext.getInstance("TLS").apply { init(null, trust.trustManagers, null) }.socketFactory
+    }
+    private val pairing = File(files, "pair.json")
+    @Volatile private var paired = runCatching { Peer(JSONObject(pairing.readText())) }.getOrNull()
+    private var candidate: Peer? = null
+    private var expires = 0L
+    private fun hex(value: ByteArray) = value.joinToString("") { "%02x".format(it) }
+    private fun digest(data: ByteArray) = hex(MessageDigest.getInstance("SHA-256").digest(data))
+
+    @Synchronized private fun pair(data: JSONObject): JSONObject {
+        check(wifi())
+        if (data.getString("action") == "search") {
+            val target = data.optString("ip").trim()
+            val address = if (target.isEmpty()) InetAddress.getByName("255.255.255.255") else {
+                require(target.matches(Regex("[0-9.]{7,15}")))
+                InetAddress.getByName(target).also { require(it.isSiteLocalAddress) }
+            }
+            val secret = hex(ByteArray(32).also { SecureRandom().nextBytes(it) })
+            val id = digest(secret.toByteArray())
+            val model = android.os.Build.MODEL.replace(Regex("[^A-Za-z0-9 ._-]"), "").take(50)
+            val bytes = "B1-pair $id $model".padEnd(1400).toByteArray()
+            DatagramSocket().use { socket ->
+                socket.broadcast = true
+                socket.soTimeout = 1300
+                repeat(3) {
+                    socket.send(DatagramPacket(bytes, bytes.size, address, 8744))
+                    val reply = DatagramPacket(ByteArray(2048),2048)
+                    try { socket.receive(reply) } catch (_: SocketTimeoutException) { return@repeat }
+                    if (!reply.address.isSiteLocalAddress || reply.port != 8744) return@repeat
+                    val peer = Peer(JSONObject().put("cert", String(reply.data,0,reply.length))
+                        .put("host",reply.address.hostAddress).put("token",secret))
+                    val code = digest((digest(peer.cert.encoded) + id).toByteArray()).take(16).uppercase()
+                    peer.config.put("code",code)
+                    candidate = peer
+                    expires = SystemClock.elapsedRealtime()+120000
+                    return JSONObject().put("code",code).put("ip",reply.address.hostAddress)
+                }
+            }
+            throw IOException()
+        }
+        require(data.getString("action") == "confirm")
+        val peer = checkNotNull(candidate)
+        check(SystemClock.elapsedRealtime() < expires && peer.config.getString("code") == data.getString("code"))
+        val conn = remote("/api/movies", "HEAD", emptyMap(), null, 0, peer)
+        try { check(conn.responseCode == 200) } finally { conn.disconnect() }
+        val bytes = peer.config.toString().toByteArray()
+        store(pairing,bytes.inputStream(),bytes.size.toLong())
+        host = peer.config.getString("host")
+        paired = peer
+        candidate = null
+        uploader.execute { drain() }
+        return JSONObject().put("paired",true)
     }
     @Volatile private var host = settings.getString("host", null)
     @Volatile private var discoverAt = 0L
@@ -77,7 +130,7 @@ class LibraryLink private constructor(private val context: Context) {
             DatagramSocket().use { s ->
                 s.broadcast = true
                 s.soTimeout = 900
-                val request = "Deutsch-B1?".toByteArray()
+                val request = ("Deutsch-B1?" + digest(checkNotNull(paired).cert.encoded)).toByteArray()
                 s.send(DatagramPacket(request, request.size, InetAddress.getByName("255.255.255.255"), 8744))
                 val reply = DatagramPacket(ByteArray(32), 32)
                 s.receive(reply)
@@ -88,12 +141,14 @@ class LibraryLink private constructor(private val context: Context) {
     }
 
     private fun remote(path: String, method: String, headers: Map<String,String>,
-                       input: InputStream?, size: Long): HttpsURLConnection {
+                       input: InputStream?, size: Long, enrolling: Peer? = null): HttpsURLConnection {
         check(wifi())
-        val address = host ?: config.getString("host")
+        val peer = enrolling ?: paired ?: Peer(JSONObject(pairing.readText())).also { paired = it }
+        val config = peer.config
+        val address = if (enrolling != null) config.getString("host") else host ?: config.getString("host")
         val conn = URL("https://$address:8744$path").openConnection(Proxy.NO_PROXY) as HttpsURLConnection
-        conn.sslSocketFactory = tls
-        conn.hostnameVerifier = HostnameVerifier { _, session -> session.peerCertificates.first() == cert }
+        conn.sslSocketFactory = peer.tls
+        conn.hostnameVerifier = HostnameVerifier { _, session -> session.peerCertificates.first() == peer.cert }
         conn.instanceFollowRedirects = false
         conn.useCaches = false
         conn.connectTimeout = 1700
@@ -241,6 +296,15 @@ class LibraryLink private constructor(private val context: Context) {
         val size = headers["content-length"]?.toLong() ?: 0L
         if (size !in 0..134217728L) return respond(413)
         try {
+            if (path == "/pair" && method == "POST" && headers["origin"] == origin) {
+                require(size in 1..512L)
+                val data = ByteArray(size.toInt())
+                DataInputStream(input).readFully(data)
+                val response = pair(JSONObject(String(data))).toString().toByteArray()
+                respond(200, "Content-Type: application/json\r\n")
+                out.write(response)
+                return
+            }
             val clip = recording.matchEntire(path)
             if (method == "POST" && clip != null) {
                 val (id, part) = clip.destructured

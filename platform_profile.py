@@ -36,7 +36,7 @@ def load_profile():
 
 
 def library(profile, revision):
-    keys = ("customLessons", "customWords", "wordAnnotations", "customReadingTexts", "customGoetheTasks")
+    keys = ("customLessons", "customWords", "wordAnnotations", "themeMode", "customReadingTexts", "customGoetheTasks")
     state = profile.get("state", {})
     data = {k: state[k] for k in keys if k in state}
     digest = hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()

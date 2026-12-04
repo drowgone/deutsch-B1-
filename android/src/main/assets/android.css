@@ -22,3 +22,7 @@
   #android-library[open] { animation:libraryOpen .28s ease-out }
   @keyframes libraryOpen { from { opacity:0; transform:translateY(10px) } }
 }
+#android-library [data-wifi] { margin-top:9px; padding:8px 12px; background:#e2e8f0; color:#0f172a; border-radius:10px; font-size:13px; font-weight:650 }
+.dark #android-library [data-wifi] { background:#334155; color:#f8fafc }
+:has(.movie-expanded) { transform:none !important; filter:none !important; contain:none !important; container-type:normal !important; clip-path:none !important; will-change:auto !important }
+:is(#movie-screen,.tv-console).movie-expanded { margin:0 !important; width:100dvw; height:100dvh }

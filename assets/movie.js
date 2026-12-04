@@ -841,6 +841,7 @@ const moviePlayer = (() => {
     }
     async function toggleFull() {
       if (screen.classList.contains('movie-expanded')) screen.classList.remove('movie-expanded');
+      else if (window.androidImmersive) screen.classList.add('movie-expanded');
       else if (document.fullscreenElement === screen) await document.exitFullscreen();
       else {
         try { await screen.requestFullscreen(); }

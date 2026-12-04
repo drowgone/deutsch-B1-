@@ -169,9 +169,9 @@ const liveTV = (() => {
       if(!closed && err)message(err);
     }
     record.onclick=()=>{
-      if(stopRecording){stopRecording();record.disabled=true;record.textContent="Saqlanmoqda…";badge.hidden=true;return;}
+      if(stopRecording){stopRecording('button');record.disabled=true;record.textContent="Saqlanmoqda…";badge.hidden=true;return;}
       try{
-        captureCaptions=true;selectHlsTrack();syncAuto();
+        message('');captureCaptions=true;selectHlsTrack();syncAuto();
         stopRecording=recordTVClip(video,()=>Array.from(track?.activeCues||[],cue=>{
           if(!cue.getCueAsHTML)return cue.text || "";
           if(!lines.has(cue))lines.set(cue,captionLine(cue));return lines.get(cue).text;
@@ -596,6 +596,7 @@ const liveTV = (() => {
     }
     full.onclick = async () => {
       if (panel.classList.contains('movie-expanded')) panel.classList.remove('movie-expanded');
+      else if (window.androidImmersive) panel.classList.add('movie-expanded');
       else if (document.fullscreenElement === panel) await document.exitFullscreen();
       else {
         try { await panel.requestFullscreen(); }

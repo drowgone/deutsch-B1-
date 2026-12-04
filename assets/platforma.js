@@ -2505,7 +2505,7 @@
     function applyTheme() {
       const mode = themeModes.includes(state.themeMode) ? state.themeMode : "system";
       const wasDark = document.documentElement.classList.contains("dark");
-      const isDark = mode === "dark" || (mode === "system" && systemTheme.matches);
+      const isDark = mode === "dark" || (mode === "system" && (window.androidNight ?? systemTheme.matches));
       document.documentElement.classList.toggle("dark",isDark);
       for (const icon of themeToggle.querySelectorAll("[data-theme-icon]")) icon.hidden = icon.dataset.themeIcon !== mode;
       const next = themeModes[(themeModes.indexOf(mode) + 1) % themeModes.length];

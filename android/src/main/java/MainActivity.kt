@@ -27,6 +27,8 @@ class MainActivity : Activity() {
     private lateinit var bar: LinearLayout
     private val tabs = linkedMapOf<String, TextView>()
     private val link by lazy { LibraryLink.get(this) }
+    private var immersive = false
+    private lateinit var palette: TextView
     private lateinit var library: TextView
     private var fullscreen: View? = null
     private var fileResult: ValueCallback<Array<Uri>>? = null
@@ -63,6 +65,15 @@ class MainActivity : Activity() {
             tabs[id] = tab
             bar.addView(tab, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(8) })
         }
+        palette = TextView(this).apply {
+            gravity = Gravity.CENTER
+            textSize = 20f
+            text = "◐"
+            contentDescription = "Rang rejimi"
+            isFocusable = true
+            setOnClickListener { web.evaluateJavascript("document.querySelector('#theme-toggle-btn').click()", null) }
+        }
+        bar.addView(palette, LinearLayout.LayoutParams(dp(38), dp(40)).apply { leftMargin = dp(6) })
         library = TextView(this).apply {
             text = "＋"
             gravity = Gravity.CENTER
@@ -97,7 +108,7 @@ class MainActivity : Activity() {
                 return try {
                     if (name.isEmpty() || name == "index.html") {
                         val page = assets.open("index.html").bufferedReader().use { it.readText() }
-                            .replace("</head>", "<script>window.androidBase='${link.base}'</script><script src='android.js'></script><link rel='stylesheet' href='android.css'></head>")
+                            .replace("</head>", "<script>window.androidBase='${link.base}';window.androidNight=${systemDark()}</script><script src='android.js'></script><link rel='stylesheet' href='android.css'></head>")
                         WebResourceResponse("text/html", "UTF-8", page.byteInputStream())
                     } else {
                         val mime = when (name.substringAfterLast('.')) {
@@ -130,7 +141,27 @@ class MainActivity : Activity() {
                         result.confirm(status.toString())
                         return true
                     }
-                    "view" -> { dark = data.optBoolean("dark"); theme(data.optString("tab")) }
+                    "view" -> {
+                        dark = data.optBoolean("dark")
+                        theme(data.optString("tab"))
+                        palette.text = when(data.optString("mode")) {
+                            "light" -> "☼"
+                            "dark" -> "☾"
+                            else -> "◐"
+                        }
+                        palette.contentDescription = data.optString("title")
+                    }
+                    "immersive" -> {
+                        immersive = data.optBoolean("active")
+                        bar.visibility = if (immersive) View.GONE else View.VISIBLE
+                        if (immersive) {
+                            window.decorView.systemUiVisibility = 5894
+                            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        } else {
+                            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                            theme("movie")
+                        }
+                    }
                     "stop" -> speech?.stop()
                     "speak" -> {
                         val id = data.getInt("id").toString()
@@ -186,11 +217,13 @@ class MainActivity : Activity() {
     private fun theme(selected: String) {
         val ink = Color.parseColor("#0f172a")
         val surface = if (dark) Color.parseColor("#111827") else Color.WHITE
+        palette.setTextColor(if (dark) Color.WHITE else ink)
+        palette.background = rounded(Color.parseColor(if (dark) "#1e293b" else "#f1f5f9"))
         library.background = rounded(Color.parseColor(if (dark) "#1e293b" else "#f1f5f9"))
         bar.setBackgroundColor(surface)
         window.statusBarColor = surface
         window.navigationBarColor = surface
-        if (fullscreen == null) window.decorView.systemUiVisibility = if (dark) 0 else
+        if (fullscreen == null && !immersive) window.decorView.systemUiVisibility = if (dark) 0 else
             View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         tabs.forEach { (key, tab) ->
             tab.isSelected = key == selected
@@ -198,6 +231,20 @@ class MainActivity : Activity() {
                 Color.parseColor(if (dark) "#1e293b" else "#f1f5f9"))
             tab.setTextColor(if (dark && !tab.isSelected) Color.WHITE else ink)
         }
+    }
+
+    private fun systemDark() =
+        resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (immersive) window.decorView.systemUiVisibility = 5894
+        web.evaluateJavascript("window.androidNight=${systemDark()};window.applyTheme?.()", null)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && immersive) window.decorView.systemUiVisibility = 5894
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

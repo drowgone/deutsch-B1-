@@ -38,20 +38,22 @@ Dars fayli 8 MB gacha bo‘lishi mumkin. Bitta dars, darslar ro‘yxati yoki `{"
 
 > Kompyuter o‘chiq bo‘lsa, kartalar va dars importi ishlaydi. Jonli TV uchun internet kerak. Movie va ovozdan avtomatik subtitr olish uchun kompyuter ham ishlashi kerak. Server saqlaganini tasdiqlagach, yozuvning vaqtinchalik nusxasi telefondan olib tashlanadi. Android fondagi yuborishni kechiktirishi mumkin. Ilovani ochish navbatni yana tekshiradi.
 
+### Birinchi ulanish
+
+1. Kompyuterda yuqoridagi **Wi-Fi → Telefon ulash** tugmasini bosing.
+2. Ikki daqiqa ichida telefonda **＋ → Wi-Fi orqali ulash → Kompyuterni topish**ni bosing. Avtomatik qidirish ishlamasa, kompyuter oynasidagi IP manzilini kiriting.
+3. **Ikkala ekrandagi kodni to‘liq solishtiring.** Kodlar bir xil bo‘lsagina avval kompyuterda, keyin telefonda tasdiqlang.
+
+Shundan keyin qurilmalar bir tarmoqda avtomatik ulanadi. Juftlash va sinxronlash uchun ADB kerak emas. Telefon yo‘qolsa, kompyuterdagi Wi-Fi oynasida o‘sha qurilma yonidagi **Uzish → Tasdiqlash**ni bosing.
+
+Ilova tepasidagi rang tugmasi **Tizim → Kunduzgi → Tungi** tartibida ishlaydi. Tanlov sinxronlanadi. **Tizim** rejimida har bir qurilma o‘zining rang sozlamasiga amal qiladi. Android’da pleyer to‘liq ekranda gorizontal ochiladi. Qaytish uchun pleyerdagi kichraytirish tugmasini yoki **Orqaga**ni bosing.
+
 <details>
-<summary><strong>Ilovani yig‘ish va telefonni bir marta juftlash</strong></summary>
+<summary><strong>Android ilovasini yig‘ish va ulanish tafsilotlari</strong></summary>
 
-Android 9+, JDK 17, Android SDK 35, Gradle 8.14, OpenSSL va ADB kerak. Telefonda USB yoki Wireless debugging orqali ADB ulanishiga ruxsat bering.
+JDK 17, Android SDK 35, Gradle 8.14 va kompyuterda OpenSSL kerak. Loyiha papkasida `gradle -p android assembleDebug` buyrug‘ini bajaring. Hosil bo‘lgan `android/build/outputs/apk/debug/DeutschB1-debug.apk` faylini Android 9 yoki undan yangi tizimli telefonga o‘rnating.
 
-```bash
-gradle -p android assembleDebug
-adb install -r android/build/outputs/apk/debug/DeutschB1-debug.apk
-./android/connect.sh
-```
-
-Bir nechta qurilma ko‘rinsa, buyruqlardan oldin `export ANDROID_SERIAL=...` orqali telefonni tanlang. Juftlashdan so‘ng ilovani qayta oching. Keyingi ulanishlarda ADB va debugging kerak bo‘lmaydi.
-
-Server birinchi juftlashdan so‘ng mahalliy tarmoqda TCP 8744 orqali TLS ulanishlarini qabul qiladi. IP o‘zgarsa, UDP 8744 orqali serverni qidiradi. Telefon server sertifikatini, server esa juftlash kalitini tekshiradi. Routerda portlarni internetga ochmang. Kompyuterdagi `.platform-data/lan/` maxfiy bo‘lib, Git va loyiha zaxirasiga kirmaydi. Zaxiradan yangi kompyuterga ko‘chganda telefonni qayta juftlang.
+Server juftlash oynasi birinchi marta yoqilganidan so‘ng mahalliy tarmoqda TCP 8744 orqali TLS ulanishlarini qabul qiladi. IP o‘zgarsa, UDP 8744 orqali serverni qidiradi. Telefon server sertifikatini, server esa juftlash kalitini tekshiradi. Routerda portlarni internetga ochmang. Kompyuterdagi `.platform-data/lan/` maxfiy bo‘lib, Git va loyiha zaxirasiga kirmaydi. Zaxiradan yangi kompyuterga ko‘chganda telefonni qayta juftlang.
 
 </details>
 

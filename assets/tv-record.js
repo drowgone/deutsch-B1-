@@ -5,6 +5,7 @@ function recordTVClip(video, captions, channel, finished) {
   if(!window.MediaRecorder || (!capture && !(video.srcObject instanceof MediaStream)))
     throw Error('Brauzer TV yozuvini qo‘llamaydi. Kompyuterda Chrome orqali sinab ko‘ring.');
   let output,input,ownsInput=false,rec,frame,problem='', chunks=[];
+  let manual=false, interrupted=false, retried=false, watchdog, paint;
   let started=0,lastText='',since=0;
   const cues=[];
   const lifetime=new AbortController();
@@ -20,11 +21,24 @@ function recordTVClip(video, captions, channel, finished) {
     sample(captions().trim(),started?Math.round(performance.now()-started):0);
   }
   function cleanup(){
-    lifetime.abort();clearInterval(frame);
+    lifetime.abort();clearInterval(frame);clearTimeout(watchdog);clearInterval(paint);
     output?.getTracks().forEach(t=>t.stop());
     if(ownsInput)input?.getTracks().forEach(t=>t.stop());
   }
-  function stop(){if(rec?.state==='recording'){clearInterval(frame);sample('',Math.round(performance.now()-started));rec.stop();}}
+  function finishEncoder(){
+    if(rec?.state!=='recording')return;
+    clearTimeout(watchdog);
+    sample('',Math.round(performance.now()-started));
+    rec.stop();
+  }
+  function stop(reason){
+    if(reason==='button'){
+      manual=true;
+      // A fast second tap must not tear down the encoder before its first keyframe.
+      if(!chunks.length && !video.paused && !interrupted)return;
+    }else interrupted=true;
+    finishEncoder();
+  }
   try{
     sampleCaptions();
     ownsInput=!(video.srcObject instanceof MediaStream);
@@ -34,17 +48,45 @@ function recordTVClip(video, captions, channel, finished) {
     const picture=input.getVideoTracks().find(t=>t.readyState==='live');
     if(!picture)throw Error('Efir tasviri hali tayyor emas.');
     // Let source frames drive recording; CSS player size must not resize the file.
-    output=new MediaStream([picture.clone(),audio.clone()]);
+    output=new MediaStream(ownsInput?[picture,audio]:[picture.clone(),audio.clone()]);
     const {width,height,frameRate}=picture.getSettings();
     const pixels=(width||video.videoWidth)*(height||video.videoHeight);
     const videoBitsPerSecond=Math.round(Math.max(2000000,Math.min(60000000,pixels*(frameRate||50)*.16)));
 
     const mimeType=['video/webm;codecs=vp8,opus','video/webm','video/mp4'].find(t=>MediaRecorder.isTypeSupported(t));
-    rec=new MediaRecorder(output,{...(mimeType?{mimeType}:{}),videoBitsPerSecond,audioBitsPerSecond:192000});
-    rec.ondataavailable=e=>{
+    function begin(fallback){
+      if(fallback){
+        // Some WebView encoders never deliver frames from a captured HLS track.
+        // Render at the source resolution and let the browser choose its codec.
+        const canvas=document.createElement('canvas');
+        canvas.width=video.videoWidth;canvas.height=video.videoHeight;
+        const ctx=canvas.getContext('2d',{alpha:false});
+        const draw=()=>{if(video.readyState>=2)ctx.drawImage(video,0,0,canvas.width,canvas.height);};
+        draw();
+        const track=canvas.captureStream(30).getVideoTracks()[0];
+        const previous=output.getVideoTracks()[0];
+        output.removeTrack(previous);if(!ownsInput)previous.stop();
+        output.addTrack(track);
+        paint=setInterval(draw,1000/30);
+      }
+      rec=new MediaRecorder(output,{...(!fallback && mimeType?{mimeType}:{}),videoBitsPerSecond,audioBitsPerSecond:192000});
+      rec.ondataavailable=data;
+      rec.onstop=ended;
+      rec.onerror=e=>{
+        problem='Yozish uzildi · '+(e.error?.name||'kodlash xatosi');
+        if(e.error?.name==='SecurityError')interrupted=true;
+        finishEncoder();
+      };
+      started=performance.now();
+      rec.start(1000);
+      watchdog=setTimeout(()=>{if(!chunks.length)finishEncoder();},4500);
+    }
+    function data(e){
       if(!e.data.size)return;
       const index=chunks.length;
       chunks.push(e.data);
+      clearTimeout(watchdog);
+      if(manual)finishEncoder();
       const interval=cues.slice(sentCues).map(([start,end,text])=>[Math.max(start,checkpointTime),end,text])
         .filter(([start,end])=>end>start);
       sentCues=cues.length;
@@ -66,10 +108,17 @@ function recordTVClip(video, captions, channel, finished) {
         uploadError=true;problem='Serverga yozish uzildi.';stop();
       });
     };
-    rec.onerror=()=>{problem='Yozuv uzildi.';stop();};
-    rec.onstop=async()=>{
+    async function ended(){
+      clearTimeout(watchdog);
+      if(!chunks.length && !retried && !interrupted && !video.paused && audio.readyState==='live'){
+        retried=true;problem='';cues.length=0;lastText='';since=0;started=0;
+        try{sampleCaptions();begin(true);return;}catch(err){problem='Yozish imkoni yo‘q · '+err.name;}
+      }
       cleanup();
-      if(!chunks.length){finished('Yozuv fayli hosil bo‘lmadi.');return;}
+      if(!chunks.length){
+        finished(problem || (interrupted?'Birinchi kadr kelguncha efir to‘xtadi.':'Kanaldan yozish uchun kadr kelmadi. Efirni qayta ulang.'));
+        return;
+      }
       sample('',Math.round(performance.now()-started));
       const type=rec.mimeType||chunks[0].type, blob=new Blob(chunks,{type}), ext=type.includes('mp4')?'mp4':'webm';
       chunks=[];
@@ -94,14 +143,16 @@ function recordTVClip(video, captions, channel, finished) {
       }
       finished(problem);
     };
-    started=performance.now();
-    rec.start(1000);
+    try{begin(false);}catch(e){
+      if(e.name==='SecurityError')throw e;
+      retried=true;begin(true);
+    }
     const opts={signal:lifetime.signal};
     window.addEventListener('pagehide',stop,opts);
     document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();},opts);
     document.addEventListener('freeze',stop,opts);
     for(const track of input.getTracks())track.addEventListener('ended',stop,opts);
-    frame=setInterval(()=>{try{if(video.readyState>=2)sampleCaptions();}catch{problem='Efir tasvirini yozib bo‘lmadi.';stop();}},40);
+    frame=setInterval(()=>{try{if(rec.state==='recording' && video.readyState>=2)sampleCaptions();}catch{problem='Efir tasvirini yozib bo‘lmadi.';stop();}},40);
     return stop;
   }catch(err){cleanup();throw err;}
 }
