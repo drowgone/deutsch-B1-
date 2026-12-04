@@ -40,6 +40,7 @@
   }
 
   function scheduleReading() {
+    if(window.androidBase)return;
     clearTimeout(selectionTimer);
     if (dragging || !menu.hidden || document.activeElement?.closest('[data-no-auto-read]')) return;
     selectionTimer = setTimeout(() => {
@@ -89,7 +90,19 @@
     menu.style.left = Math.max(6, Math.min(menuX, innerWidth - menu.offsetWidth - 6)) + 'px';
     menu.style.top = Math.max(6, Math.min(menuY, innerHeight - menu.offsetHeight - 6)) + 'px';
   }
+  if(window.androidBase)window.androidSelectionAction=listen=>{
+    const selection=window.getSelection();
+    const text=String(selection||'').trim();
+    if(!text || !selection.rangeCount || document.getElementById('focus-rest')?.open ||
+       document.activeElement?.closest('input,textarea,[contenteditable=true],[data-no-auto-read]'))return;
+    selectedByDrag=false;
+    if(listen){closeMenu(false);speakGerman(text,null,true);return;}
+    const rect=selection.getRangeAt(0).getBoundingClientRect();
+    document.body.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,
+      button:2,clientX:rect.left,clientY:rect.bottom+8}));
+  };
   document.addEventListener('contextmenu', event => {
+    if(window.androidBase && event.isTrusted)return;
     if ((event.shiftKey && event.button === 2) || event.target.closest('input[type="password"]')) return;
     const text = menu.contains(event.target) ? menuText : selectedText();
     if (!text && event.target.closest('input, textarea, [contenteditable="true"]')) return;

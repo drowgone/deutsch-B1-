@@ -83,7 +83,7 @@ class MainActivity : Activity() {
         installStatusFlag()
         theme()
         WebView.setWebContentsDebuggingEnabled(applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
-        web = WebView(this)
+        web = StudyWebView(this)
         layout.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
         var typing = false
         layout.viewTreeObserver.addOnGlobalLayoutListener {
