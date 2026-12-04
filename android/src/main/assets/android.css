@@ -91,3 +91,5 @@
   #app-root[data-motion-view=dashboard] .space-y-6 > section:first-child { padding:1rem }
   #app-root[data-motion-view=dashboard] .space-y-6 > section:first-child button { padding:.65rem .7rem; font-size:.78rem }
 }
+::highlight(gloss-available) { text-decoration: underline solid rgb(245 158 11 / 38%) 1px; }
+.dark ::highlight(gloss-available) { text-decoration-color: rgb(251 191 36 / 32%); }

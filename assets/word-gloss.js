@@ -17,7 +17,7 @@ const wordGloss = (() => {
   const adjectives = new Set('gut müde neu alt groß klein teuer billig richtig falsch schnell langsam wichtig schwer leicht schön gemütlich hell'.split(' '));
   const wordsRE = /[\p{L}\p{M}]+(?:[-’'][\p{L}\p{M}]+)*/gu;
   const expression=s=>s.trim().split(/\s+/u).every(w=>token.test(w));
-  let index;
+  let index, lastText, lastWords;
   function build() {
     const exact=new Map(), forms=new Map(), phrases=new Map(), particles=new Map();
     function phrase(de,v){
@@ -104,7 +104,8 @@ const wordGloss = (() => {
   }
   return {token,expression,context(text,at){
     index ||= build();
-    const ws=Array.from(text.matchAll(wordsRE),m=>({key:m[0].toLowerCase(),start:m.index,end:m.index+m[0].length}));
+    const ws=text===lastText?lastWords:Array.from(text.matchAll(wordsRE),m=>({key:m[0].toLowerCase(),start:m.index,end:m.index+m[0].length}));
+    lastText=text; lastWords=ws;
     const i=ws.findIndex(w=>at>=w.start && at<w.end);
     if(i<0)return;
     const gap=j=>text.slice(ws[j].end,ws[j+1]?.start);
@@ -132,7 +133,7 @@ const wordGloss = (() => {
         if(hit){if(i===a || i===b)return {hit,parts:[ws[a],ws[b]]};break;}
       }
     }
-  },reset(){index=null;},find(s){
+  },reset(){index=null;window.dispatchEvent(new Event("gloss-reset"));},find(s){
     const key=clean(s); index ||= build();
     if(!token.test(key))return index.phrases.get(key.toLowerCase().replace(/\s+/gu," "));
     const hits=index.exact.get(key.toLowerCase()) || index.forms.get(key.toLowerCase());
@@ -207,6 +208,54 @@ const wordGloss = (() => {
       break;
     }
   }
+  const controls='button,a,input,textarea,select,label,summary,[contenteditable],[role=button],#text-menu,#add-word-modal,[data-action]:not([data-action="fc-flip"]):not([data-action="srs-flip"])';
+  // Native highlights leave selection, speech offsets and layout untouched.
+  if(window.androidBase && window.Highlight && CSS.highlights){
+    const root=document.getElementById('app-root');
+    const skip=controls+',script,style,svg,[hidden],[inert],#word-gloss-tip,[lang="uz"],.study-report,.study-chart';
+    let scheduled, running=false, again=false;
+    function queue(){
+      if(running){again=true;return;}
+      if(!scheduled)scheduled=setTimeout(refresh,140);
+    }
+    async function refresh(){
+      scheduled=null;
+      if(document.hidden || !state)return;
+      running=true;
+      const marks=new Highlight();
+      marks.priority=-1;
+      let start=performance.now();
+      try{
+        const walker=document.createTreeWalker(root,NodeFilter.SHOW_ELEMENT|NodeFilter.SHOW_TEXT,{
+          acceptNode:n=>n.nodeType===3?NodeFilter.FILTER_ACCEPT:
+            n.matches(skip)?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_SKIP
+        });
+        for(let node; (node=walker.nextNode());){
+          if(performance.now()-start>6){
+            await new Promise(requestAnimationFrame);
+            start=performance.now();
+          }
+          if(!node.isConnected || !/\p{L}/u.test(node.data))continue;
+          const box=node.parentElement.getBoundingClientRect();
+          if(box.bottom < -100 || box.top > innerHeight+100)continue;
+          for(const m of node.data.matchAll(/[\p{L}\p{M}]+(?:[-’'][\p{L}\p{M}]+)*/gu)){
+            if(!wordGloss.find(m[0]) && !nearby(node,m.index))continue;
+            const range=new Range();
+            range.setStart(node,m.index);
+            range.setEnd(node,m.index+m[0].length);
+            marks.add(range);
+          }
+        }
+        CSS.highlights.set('gloss-available',marks);
+      }finally{
+        running=false;
+        if(again){again=false;queue();}
+      }
+    }
+    new MutationObserver(queue).observe(root,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden','open']});
+    for(const event of ['scroll','resize','visibilitychange','gloss-reset'])window.addEventListener(event,queue,true);
+    queue();
+  }
   // Wait for a real click so scrolling and long-press selection stay native.
   let tap;
   window.addEventListener('pointerdown',e=>{
@@ -225,7 +274,7 @@ const wordGloss = (() => {
     tap=null;
     if(!gesture?.end || e.timeStamp-gesture.end>450 || !e.detail)return;
     const {x,y,node,rect}=gesture, target=e.target;
-    if(target.closest('button,a,input,textarea,select,label,summary,[contenteditable],[role=button],#text-menu,#add-word-modal,[data-action]:not([data-action="fc-flip"]):not([data-action="srs-flip"])'))return;
+    if(target.closest(controls))return;
     if(!(node && target.contains(node) && x>=rect.left && x<=rect.right && y>=rect.top && y<=rect.bottom)){
       show(x,y,target,true);
       if(tip.hidden)return;
