@@ -4036,7 +4036,9 @@
       const button = event.target.closest?.("[data-load-lesson-video]");
       const template = button?.nextElementSibling;
       if (!event.isTrusted || !(template instanceof HTMLTemplateElement)) return;
-      button.replaceWith(template.content.cloneNode(true));
+      const content=template.content.cloneNode(true);
+      if(window.androidLessonPlayer)button.replaceWith(androidLessonPlayer(content.querySelector('iframe')));
+      else button.replaceWith(content);
       template.remove();
     });
 

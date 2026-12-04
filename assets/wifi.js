@@ -8,6 +8,8 @@ function openWifi(){
     <p data-info></p>
     <figure data-install hidden><img alt="Android ilovasini yuklash QR kodi">
       <figcaption>Telefon kamerasi bilan skanerlang va Deutsch B1 ilovasini o‘rnating. Kod 5 daqiqa amal qiladi. Keyin «Telefon ulash»ni bosing.</figcaption>
+      <p>HTTPS · Mahalliy sertifikat. Brauzer ogohlantirsa, sertifikat SHA-256 qiymatini quyidagisi bilan solishtiring. Tekshira olmasangiz, yuklashni bekor qiling.</p>
+      <code data-certificate style="display:block;overflow-wrap:anywhere"></code>
       <details data-checksum hidden><summary>APK faylini tekshirish · SHA-256</summary><small style="overflow-wrap:anywhere"></small></details>
     </figure>
     <details hidden><summary>IP manzilini qo‘lda kiritish</summary><input aria-label="Kompyuter IP manzili" inputmode="decimal" placeholder="192.168.…"></details>
@@ -71,7 +73,8 @@ function openWifi(){
       if(paired)info.textContent='Bitta telefon juftlangan. Boshqasini ulash uchun avval shu telefonni uzing.';
       q('[data-checksum]').hidden=!r.sha256;
       q('[data-checksum] small').textContent=r.sha256||'';
-      qr.hidden=paired || !r.download || windowOpen;
+      q('[data-certificate]').textContent=r.certificate?.toUpperCase().match(/.{4}/g)?.join(' ')||'';
+      qr.hidden=paired || !r.download?.startsWith('https://') || !r.certificate || windowOpen;
       if(!qr.hidden && qr.dataset.url!==r.download){
         const {default:qrcode}=await import('./qr-code.js');
         const image=qrcode(0,'M');

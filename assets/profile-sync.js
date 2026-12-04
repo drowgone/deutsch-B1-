@@ -168,6 +168,8 @@ const profileSync = (() => {
       if (keys.some(k => !same(state[k],result.library[k]))) {
         const before = new Set(getAllWords().map(w => w.id));
         const contentChanged = keys.some(k => !['themeMode','studyStats'].includes(k) && !same(state[k],result.library[k]));
+        // Replacing the lesson DOM would detach the playing iframe on rotation.
+        if(contentChanged && document.querySelector('.lesson-video iframe'))return;
         Object.assign(state,result.library);
         applyTheme();
         baseline = {...baseline,state:{...baseline.state,...jsonCopy(result.library)}};

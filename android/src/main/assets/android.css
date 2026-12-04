@@ -214,3 +214,38 @@ body:has(#speech-captions:not([hidden])) #toast-container {bottom:calc(var(--tab
   #phone-header > button {width:36px}
 }
 #app-root .focus-cycle-editor {white-space:nowrap}
+
+/* Compact touch controls for practice and vocabulary, also in landscape. */
+#app-root .practice-layout { grid-template:"filters" auto "game" auto/minmax(0,1fr);gap:.55rem }
+#app-root .practice-sidebar {position:static;padding:0;min-width:0}
+#app-root .practice-filter-title,#app-root .practice-filter-toggle[aria-expanded=false]+.card-filters {display:none}
+#app-root .practice-filter-toggle {display:flex;flex-wrap:wrap;gap:.35rem .55rem;padding:.6rem .8rem}
+.phone-filter-summary {flex:0 0 100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;color:var(--text-muted);font-size:.74rem;font-weight:500}
+[aria-expanded=true]>.phone-filter-summary {display:none}
+#app-root .practice-sidebar .card-filters {grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem;padding:0 .7rem .7rem}
+#app-root :is(.card-filter,.phone-word-filter) {display:grid;gap:4px;min-width:0;font-size:.74rem;font-weight:650}
+#app-root :is(.card-filters,#phone-filters) select {width:100%;min-width:0;height:44px;font-size:13px;text-overflow:ellipsis}
+#app-root :is(.card-filter:has(#fc-filter-select),.phone-word-filter:has(#vocab-lesson-select),.phone-done,.card-reshuffle) {grid-column:1/-1}
+.phone-done,.phone-word-status button[aria-pressed=true],#app-root .phone-games button[aria-pressed=true] {background:#fbbf24!important;color:#0f172a!important;border-radius:10px;font-weight:750}
+#app-root .phone-games {grid-template-columns:repeat(7,minmax(45px,1fr));overflow-x:auto;scrollbar-width:none;min-width:0}
+#app-root :is(.practice-panel,.card-study) {min-width:0;padding:.75rem;gap:.65rem;overflow-wrap:anywhere}
+#app-root :is(.practice-panel,.card-study,.card-filters) button {min-height:44px;min-width:0;white-space:normal;overflow-wrap:anywhere}
+#app-root .practice-match {grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem}
+#app-root .practice-match-column button {font-size:.85rem;padding:.55rem 1.2rem .55rem .45rem}
+#app-root .practice-quiz {grid-template-columns:1fr}
+#app-root .practice-options kbd {display:none}
+#app-root .practice-input input,#vocab-search-input {min-width:0;font-size:16px}
+#app-root .card-stage {height:clamp(15rem,36dvh,21rem)}
+#app-root .card-face {overflow:auto;justify-content:safe center}
+.phone-word-status {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;margin-top:9px;background:var(--bg-subtle);border-radius:12px;padding:3px}
+.phone-word-status button {min-height:40px;font-size:clamp(10px,3vw,13px);font-weight:650}
+#phone-filters [hidden] {display:none!important}
+#app-root[data-motion-view=vocab] .motion-card {overflow-wrap:anywhere;min-width:0}
+#app-root[data-motion-view=vocab] .motion-card button {min-width:44px;min-height:44px}
+#app-root[data-motion-view=vocab] .motion-card .pt-3 {flex-wrap:wrap}
+.phone-lesson-player {display:grid;gap:5px;min-width:0}
+.phone-lesson-player > button {justify-self:end;min-height:44px;padding:0 14px;background:#0f172a;color:white;border-radius:12px;font-size:.82rem;font-weight:700}
+.phone-lesson-player.movie-expanded {position:fixed;inset:0;z-index:100000;background:black;display:block}
+.lesson-video .phone-lesson-player.movie-expanded iframe {width:100%;height:100%;max-height:none;aspect-ratio:auto;border:0;border-radius:0}
+.phone-lesson-player.movie-expanded > button {position:absolute;top:6px;right:max(6px,env(safe-area-inset-right));width:44px;background:#0f172acd}
+body:has(.phone-lesson-player.movie-expanded) {overflow:hidden}

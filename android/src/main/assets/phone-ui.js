@@ -195,6 +195,17 @@
     if(tab==='practice'){
       const bar=root.querySelector('[data-action=set-practice-mode]')?.parentElement;
       if(!bar)return;
+      const fields=root.querySelector('#practice-filter-fields'),trigger=root.querySelector('#practice-filter-toggle');
+      if(fields && trigger && !fields.querySelector('.phone-done')){
+        const summary=element('small','phone-filter-summary');
+        summary.textContent=[...fields.querySelectorAll('select')].filter(s=>s.value!=='all')
+          .map(s=>s.selectedOptions[0]?.textContent).filter(Boolean).join(' · ');
+        if(summary.textContent)trigger.append(summary);
+        const done=element('button','phone-done','O‘yinga qaytish');
+        done.type='button';
+        done.onclick=()=>{trigger.click();trigger.focus({preventScroll:true});trigger.scrollIntoView({block:'nearest'});};
+        fields.append(done);
+      }
       if(!bar.classList.contains('phone-games')){
         const games={
           flashcards:['layers','Karta'],articles:['tags','Artikl'],match:['puzzle','Juft'],
@@ -232,7 +243,21 @@
       const body=element('div','');
       body.id='phone-filters';
       body.append(grid,tools);
-      card.replaceChildren(head,info,body);
+      const quick=element('div','phone-word-status');
+      const status=grid.querySelector('#vocab-status-select');
+      for(const [id,label] of [['all','Barchasi'],['learning','Yangi'],['mastered','Yodlangan'],['favorite','Sevimli']]){
+        const b=element('button','',label);
+        b.type='button';b.setAttribute('aria-pressed',String(status.value===id));
+        b.onclick=()=>{status.value=id;status.dispatchEvent(new Event('change',{bubbles:true}));};
+        quick.append(b);
+      }
+      status.hidden=true;
+      for(const [id,name] of [['lesson','Dars'],['type','So‘z turi'],['sort','Tartib']]){
+        const select=grid.querySelector('#vocab-'+id+'-select');
+        const label=element('label','phone-word-filter',name);
+        select.before(label);label.append(select);
+      }
+      card.replaceChildren(head,quick,info,body);
       function expand(){
         toggle.setAttribute('aria-expanded',filtersOpen);
         body.hidden=!filtersOpen;

@@ -37,6 +37,30 @@
   window.androidImmersive=active=>send('immersive',{active});
   window.androidNavigate=tab=>document.querySelector('#platform-header [data-nav="'+tab+'"]')?.click();
   const visited=[];
+  window.androidLessonPlayer=frame=>{
+    const box=document.createElement('div'), toggle=document.createElement('button');
+    box.className='phone-lesson-player';
+    const url=new URL(frame.src);
+    url.searchParams.set('fs','0');
+    url.searchParams.set('playsinline','1');
+    frame.src=url.href;
+    toggle.type='button';
+    toggle.textContent='⛶ To‘liq ekran';
+    toggle.setAttribute('aria-expanded','false');
+    const watch=new MutationObserver(()=>{if(!box.isConnected)expand(false);});
+    function expand(on){
+      box.classList.toggle('movie-expanded',on);
+      toggle.textContent=on?'✕':'⛶ To‘liq ekran';
+      toggle.setAttribute('aria-expanded',String(on));
+      toggle.setAttribute('aria-label',on?'To‘liq ekrandan chiqish':'To‘liq ekran');
+      if(on)watch.observe(document.body,{childList:true,subtree:true});
+      else watch.disconnect();
+      androidImmersive(on);
+    }
+    toggle.onclick=()=>expand(!box.classList.contains('movie-expanded'));
+    box.append(frame,toggle);
+    return box;
+  };
   window.androidBack=()=>{
     const floating=document.querySelector(':popover-open');
     if(floating){document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));return true;}
@@ -47,7 +71,7 @@
     if(getOpenModal()){closeAllModals();return true;}
     const full=document.fullscreenElement || document.querySelector('.movie-expanded');
     if(full?.classList.contains('movie-tools-open')){full.querySelector('#movie-tools-toggle').click();return true;}
-    if(full){full.querySelector('#movie-full,#tv-full')?.click();return true;}
+    if(full){full.querySelector('#movie-full,#tv-full,.phone-lesson-player > button')?.click();return true;}
     const mode=document.querySelector('[data-media][aria-pressed=true]');
     if(mode){mode.click();return true;}
     if(visited.length>1){

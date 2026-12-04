@@ -41,13 +41,18 @@ class PairingTests(unittest.TestCase):
         import ipaddress
         from urllib.request import build_opener, ProxyHandler
         from urllib.error import URLError
-        client = build_opener(ProxyHandler({}))
+        import ssl
+        from urllib.request import HTTPSHandler
         with tempfile.TemporaryDirectory() as tmp, patch.multiple(
-                link, APK=Path(tmp)/"app.apk", download=None, devices={}), patch.object(
+                link, PAIR=Path(tmp), APK=Path(tmp)/"app.apk", download=None, devices={}), patch.object(
                 link, "local_network", return_value=ipaddress.ip_network("127.0.0.0/8")) as network:
             link.APK.write_bytes(b"test APK")
             link.offer_download("127.0.0.1")
             url = link.download["url"]
+            self.assertTrue(url.startswith("https://"))
+            cert = Path(tmp)/"apk-127.0.0.1.crt"
+            self.assertEqual(link.download["certificate"],hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest())
+            client = build_opener(ProxyHandler({}), HTTPSHandler(context=ssl.create_default_context(cafile=str(cert))))
             with client.open(url, timeout=2) as response:
                 self.assertEqual(response.read(), b"test APK")
             with self.assertRaises(URLError):

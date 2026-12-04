@@ -79,6 +79,25 @@ def same_lan(address, local=None):
         return False
 
 
+def install_tls(ip):
+    address = str(ipaddress.IPv4Address(ip))
+    PAIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    cert, key = PAIR / ("apk-" + address + ".crt"), PAIR / ("apk-" + address + ".key")
+    if not key.exists() or not cert.exists() or time.time()-cert.stat().st_mtime > 89*86400:
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt",
+                        "ec_paramgen_curve:prime256v1", "-nodes", "-days", "90",
+                        "-subj", "/CN=Deutsch-B1-APK", "-addext", "subjectAltName=IP:"+address,
+                        "-addext", "basicConstraints=critical,CA:FALSE",
+                        "-addext", "extendedKeyUsage=serverAuth",
+                        "-keyout", key, "-out", cert], check=True, timeout=5, stderr=subprocess.DEVNULL)
+        key.chmod(0o600)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.load_cert_chain(cert, key)
+    digest = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest()
+    return ctx, digest
+
+
 def offer_download(ip):
     global download
     if devices or not APK.is_file():
@@ -121,9 +140,27 @@ def offer_download(ip):
 
         do_HEAD = do_GET
 
-    server = ThreadingHTTPServer((ip, 0), Install)
+    context, digest = install_tls(ip)
+
+    class SecureInstall(ThreadingHTTPServer):
+        slots = threading.BoundedSemaphore(8)
+
+        def verify_request(self, request, address):
+            return ipaddress.ip_address(address[0]) in net and self.slots.acquire(False)
+
+        def process_request_thread(self, request, address):
+            try:
+                request.settimeout(5)
+                with context.wrap_socket(request, server_side=True) as client:
+                    super().process_request_thread(client, address)
+            except OSError:
+                pass
+            finally:
+                self.slots.release()
+
+    server = SecureInstall((ip, 0), Install)
     authority = f"{ip}:{server.server_port}"
-    offer = download = {"sha256": checksum, "url": "http://" + authority + path, "until": time.monotonic()+300}
+    offer = download = {"certificate": digest, "sha256": checksum, "url": "https://" + authority + path, "until": time.monotonic()+300}
 
     def serve():
         with server:
@@ -195,7 +232,7 @@ def desktop(req):
                 except (OSError, subprocess.SubprocessError):
                     download = None
             url = download["url"] if download and now < download["until"] and not devices else ""
-            reply = json.dumps(dict(download=url, sha256=download["sha256"] if url else "", seconds=max(0, int(expires-now)), devices=known, ip=ip,
+            reply = json.dumps(dict(download=url, certificate=download["certificate"] if url else "", sha256=download["sha256"] if url else "", seconds=max(0, int(expires-now)), devices=known, ip=ip,
                                     connected=any(now-last_seen.get(k, -100) < 15 for k in known),
                                     candidate=candidate if now < expires else None)).encode()
         req.send_response(200)

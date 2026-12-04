@@ -51,6 +51,7 @@ class MainActivity : Activity() {
         }
     }
     private var fullscreen: View? = null
+    private var exitVideo: WebChromeClient.CustomViewCallback? = null
     private var fileResult: ValueCallback<Array<Uri>>? = null
     private var speech: TextToSpeech? = null
     private var dark = false
@@ -193,17 +194,22 @@ class MainActivity : Activity() {
             }
 
             override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+                if (fullscreen != null) { callback.onCustomViewHidden(); return }
+                // Keep the iframe's WebView attached, visible and measured during rotation.
                 fullscreen = view
-                layout.visibility = View.GONE
+                exitVideo = callback
+                view.setBackgroundColor(Color.BLACK)
                 addContentView(view, android.view.ViewGroup.LayoutParams(-1, -1))
                 hidePlayerBars()
-                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                view.postOnAnimation {
+                    if (fullscreen === view) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                }
             }
 
             override fun onHideCustomView() {
                 fullscreen?.let { (it.parent as android.view.ViewGroup).removeView(it) }
                 fullscreen = null
-                layout.visibility = View.VISIBLE
+                exitVideo = null
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 theme()
             }
@@ -349,6 +355,7 @@ class MainActivity : Activity() {
     }
 
     override fun onBackPressed() {
+        exitVideo?.let { it.onCustomViewHidden(); return }
         web.evaluateJavascript("window.androidBack?.()") { if (it != "true" && !miniWindow()) moveTaskToBack(true) }
     }
 
