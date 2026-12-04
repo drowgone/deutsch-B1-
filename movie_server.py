@@ -452,6 +452,27 @@ def recover_recordings():
         time.sleep(15)
 
 
+@lru_cache(maxsize=4)
+def _cached_base_lessons(mtime_ns, size):
+    source = (ROOT / "assets/base-lessons.js").read_text(encoding="utf-8").strip()
+    prefix = "window.desktopBaseLessons ="
+    if not source.startswith(prefix):
+        raise ValueError("Invalid base-lessons.js format")
+    base = json.loads(source[len(prefix):].strip().removesuffix(";"))
+    entries = []
+    by_hash = {}
+    for lesson in base:
+        digest = hashlib.sha256(json.dumps(lesson, sort_keys=True).encode()).hexdigest()
+        entries.append(dict(key=digest, kind="base", id=lesson["id"], words=len(lesson.get("words", []))))
+        by_hash[digest] = lesson
+    return base, entries, by_hash
+
+
+def base_lessons_index():
+    stat = (ROOT / "assets/base-lessons.js").stat()
+    return _cached_base_lessons(stat.st_mtime_ns, stat.st_size)
+
+
 class Handler(BaseHTTPRequestHandler):
     mobile = False
 
@@ -530,30 +551,28 @@ class Handler(BaseHTTPRequestHandler):
                     profile.pop("workspace", None)
                 query = urlsplit(self.path).query
                 if self.mobile and query == "first-phone-profile":
-                    source = (ROOT / "assets/base-lessons.js").read_text(encoding="utf-8")
-                    profile["baseLessons"] = json.loads(source.removeprefix("window.desktopBaseLessons = ").strip().removesuffix(";"))
+                    profile["baseLessons"] = base_lessons_index()[0]
                 elif self.mobile and (query == "phone-import" or query.startswith("phone-lesson=")):
-                    source = (ROOT / "assets/base-lessons.js").read_text(encoding="utf-8")
-                    base = json.loads(source.removeprefix("window.desktopBaseLessons = ").strip().removesuffix(";"))
+                    _, base_entries, base_by_hash = base_lessons_index()
                     state = profile.get("state", {})
                     custom = state.pop("customLessons", [])
-                    entries = []
-                    digest = None
                     requested = query.partition("=")[2]
-                    for kind, lessons in (("base", base), ("custom", custom)):
-                        for lesson in lessons:
-                            digest = hashlib.sha256(json.dumps(lesson, sort_keys=True).encode()).hexdigest()
-                            if requested == digest:
-                                break
-                            entries.append(dict(key=digest, kind=kind, id=lesson["id"], words=len(lesson.get("words", []))))
-                        else:
-                            continue
-                        break
                     if requested:
-                        if requested != digest:
+                        found = base_by_hash.get(requested)
+                        if found is None:
+                            for lesson in custom:
+                                digest = hashlib.sha256(json.dumps(lesson, sort_keys=True).encode()).hexdigest()
+                                if digest == requested:
+                                    found = lesson
+                                    break
+                        if found is None:
                             return self.send_error(409)
-                        profile = lesson
+                        profile = found
                     else:
+                        entries = list(base_entries)
+                        for lesson in custom:
+                            digest = hashlib.sha256(json.dumps(lesson, sort_keys=True).encode()).hexdigest()
+                            entries.append(dict(key=digest, kind="custom", id=lesson["id"], words=len(lesson.get("words", []))))
                         profile = dict(entries=entries, profile=profile)
                 elif query.startswith("library="):
                     profile = platform_profile.library(profile, query[8:])
@@ -821,7 +840,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.command == "POST":
             match = re.fullmatch(r"/api/movies/([a-f0-9]{32})/compatible", path)
-            if not match or not request_conversion(match[1]):
+            if not match:
+                return self.send_error(404)
+            if origin != "http://" + self.headers["Host"]:
+                return self.send_error(403)
+            if not request_conversion(match[1]):
                 return self.send_error(404)
             self.send_response(202)
             self.end_headers()
