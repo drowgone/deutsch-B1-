@@ -182,7 +182,7 @@ const wordGloss = (() => {
     });
     return {hit:match.hit,ranges};
   }
-  function show(x,y,target){
+  function show(x,y,target,touch=false){
     if(!target.isConnected || !document.getElementById('text-menu').hidden || !getSelection()?.isCollapsed)return;
     const p=document.caretPositionFromPoint?.(x,y), r=!p && document.caretRangeFromPoint?.(x,y);
     const node=p?.offsetNode || r?.startContainer, offset=p?.offset ?? r?.startOffset;
@@ -194,22 +194,58 @@ const wordGloss = (() => {
       const rect=[...range.getClientRects()].find(b=>x>=b.left && x<=b.right && y>=b.top && y<=b.bottom);
       if(!rect)continue;
       const context=nearby(node,m.index),hit=context?.hit || wordGloss.find(m[0]);if(!hit)return;
-      (document.fullscreenElement || document.body).append(tip);
+      (target.closest('dialog[open]') || document.fullscreenElement || document.body).append(tip);
       activeRect=rect;activeNode=node;
       lemma.textContent=hit.baseUz && hit.baseUz!==hit.uz ? hit.lemma+' — '+hit.baseUz : hit.lemma;
       meaning.textContent=hit.baseUz && hit.baseUz!==hit.uz ? 'Matnda: '+hit.uz : hit.uz;tip.hidden=false;
-      tip.style.left=Math.max(6,Math.min(rect.left,innerWidth-tip.offsetWidth-6))+'px';
-      tip.style.top=(rect.bottom+8+tip.offsetHeight<=innerHeight?rect.bottom+8:Math.max(6,rect.top-tip.offsetHeight-8))+'px';
+      tip.style.width='max-content';
+      const left=touch?(rect.left+rect.right-tip.offsetWidth)/2:rect.left;
+      const above=rect.top-tip.offsetHeight-10, below=rect.bottom+10;
+      tip.style.left=Math.max(6,Math.min(left,innerWidth-tip.offsetWidth-6))+'px';
+      tip.style.top=Math.max(6,(touch && above>=6 || below+tip.offsetHeight>innerHeight-6)?above:below)+'px';
       if(window.Highlight && CSS.highlights)CSS.highlights.set('gloss-word',new Highlight(...(context?.ranges || [range])));
       break;
     }
   }
+  // Wait for a real click so scrolling and long-press selection stay native.
+  let tap;
+  window.addEventListener('pointerdown',e=>{
+    tap=e.pointerType==='touch' && e.isPrimary ? {
+      id:e.pointerId,x:e.clientX,y:e.clientY,start:e.timeStamp,node:activeNode,rect:activeRect
+    } : null;
+  },true);
+  window.addEventListener('pointerup',e=>{
+    if(tap?.id===e.pointerId && e.timeStamp-tap.start<480)tap.end=e.timeStamp;
+    else tap=null;
+  },true);
+  for(const event of ['pointercancel','scroll','contextmenu','blur','visibilitychange'])
+    window.addEventListener(event,()=>{tap=null;hide();},true);
+  window.addEventListener('click',e=>{
+    const gesture=tap;
+    tap=null;
+    if(!gesture?.end || e.timeStamp-gesture.end>450 || !e.detail)return;
+    const {x,y,node,rect}=gesture, target=e.target;
+    if(target.closest('button,a,input,textarea,select,label,summary,[contenteditable],[role=button],#text-menu,#add-word-modal,[data-action]:not([data-action="fc-flip"]):not([data-action="srs-flip"])'))return;
+    if(!(node && target.contains(node) && x>=rect.left && x<=rect.right && y>=rect.top && y<=rect.bottom)){
+      show(x,y,target,true);
+      if(tip.hidden)return;
+      tip.setAttribute('aria-live','polite');
+      timer=setTimeout(hide,9000);
+    }
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  },true);
   document.addEventListener('pointermove',e=>{
+    if(e.pointerType==='touch'){
+      if(tap && Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>10)tap=null;
+      return;
+    }
     if(!e.buttons && activeNode?.isConnected && e.target.contains(activeNode) && e.clientX>=activeRect.left && e.clientX<=activeRect.right && e.clientY>=activeRect.top && e.clientY<=activeRect.bottom)return;
     hide();if(e.buttons || e.pointerType==='touch' || e.target.closest('input,textarea,select,[contenteditable=true],#text-menu,#add-word-modal'))return;
     const {clientX:x,clientY:y,target}=e; timer=setTimeout(()=>show(x,y,target),200);
   },{passive:true});
-  for(const type of ['scroll','pointerdown','contextmenu','keydown','fullscreenchange','selectionchange'])document.addEventListener(type,hide,true);
-  document.addEventListener('pointerout',e=>{if(!e.relatedTarget)hide();});
-  window.addEventListener('blur',hide);window.addEventListener('resize',hide);
+  for(const type of ['scroll','pointerdown','contextmenu','keydown','fullscreenchange'])document.addEventListener(type,hide,true);
+  document.addEventListener('pointerout',e=>{if(e.pointerType!=='touch' && !e.relatedTarget)hide();});
+  document.addEventListener('selectionchange',()=>{if(!getSelection()?.isCollapsed)hide();});
+  window.addEventListener('resize',hide);
 })();
