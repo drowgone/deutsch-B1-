@@ -334,6 +334,7 @@ const moviePlayer = (() => {
     const dialogue = get('.movie-dialogues'), search = get('#movie-search'), empty = get('.movie-empty');
     const rate = get('#movie-rate'), volume = get('#movie-volume'), size = get('#movie-caption-size');
     const toolsToggle = get('#movie-tools-toggle');
+    let updateCueButtons;
     let lastSave = 0, intended = null, full = false, hideTimer, saving = true, playRevision = 0;
     let rows = new Map(), playingIntent = false, dialoguePosition = 0;
     rate.value = prefs.rate; video.volume = prefs.volume; video.muted = prefs.muted;
@@ -502,6 +503,7 @@ const moviePlayer = (() => {
         get('#movie-current').disabled = !rows.has(index);
       }
       active = index;
+      updateCueButtons?.(index < 0 ? lo - 1 : index - 1, lo < cues.length ? lo : -1);
       get('#movie-first').hidden = !cues.length || t >= cues[0].start;
       const speechMode = tracks.value === 'words' && film && media;
       const live = ccOn && speechMode && !fullWords ? livePhrase(t) : null;
@@ -758,6 +760,10 @@ const moviePlayer = (() => {
     size.onchange = () => { prefs.size = size.value; screen.dataset.captionSize = prefs.size; storeProgress(); };
 
     const mobileView = mobileFullscreen(screen,controller.signal);
+    updateCueButtons = window.phonePlayer?.(screen,'movie',controller.signal,mobileView.reveal,index=>{
+      if (pointA !== null) resetLoop();
+      jumpToCue(index);
+    });
     const view = get('.media-full-view');
     const backdrop = document.createElement('div');
     backdrop.className = 'tv-context-backdrop';
@@ -853,7 +859,7 @@ const moviePlayer = (() => {
     toolsToggle.onclick = () => {
       const open = screen.classList.toggle('movie-tools-open');
       toolsToggle.setAttribute('aria-expanded',String(open)); wake();
-      if (open) tracks.focus({preventScroll:true});
+      if (open) (window.phonePlayer ? get('.phone-study-close') : tracks).focus({preventScroll:true});
     };
     screen.onpointermove = screen.onpointerdown = screen.onfocusin = wake;
     desk.onpointerleave = desk.onfocusout = wake;

@@ -2343,7 +2343,7 @@
     }
 
     function getOpenModal() {
-      return document.querySelector('[role="dialog"]:not(.hidden):not(.motion-closing)');
+      return document.querySelector('[role="dialog"]:not([popover]):not([hidden]):not(.hidden):not(.motion-closing)');
     }
     function syncModalBackground() {
       const open = !!getOpenModal();

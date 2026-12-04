@@ -108,7 +108,7 @@ class MainActivity : Activity() {
                         val nonce = java.util.UUID.randomUUID().toString()
                         val page = assets.open("index.html").bufferedReader().use { it.readText() }
                             .replace("script-src 'self';", "script-src 'self' 'nonce-$nonce';")
-                            .replace("</head>", "<script nonce='$nonce'>window.androidBase='${link.base}';window.androidNight=${systemDark()}</script><script src='android.js'></script><script src='phone-ui.js'></script><link rel='stylesheet' href='android.css'></head>")
+                            .replace("</head>", "<script nonce='$nonce'>window.androidBase='${link.base}';window.androidNight=${systemDark()}</script><script src='android.js'></script><script src='phone-ui.js'></script><script src='phone-player.js'></script><link rel='stylesheet' href='android.css'><link rel='stylesheet' href='phone-player.css'></head>")
                         WebResourceResponse("text/html", "UTF-8", page.byteInputStream())
                     } else {
                         val mime = when (name.substringAfterLast('.')) {

@@ -27,6 +27,8 @@ Oddiy ishga tushirishda terminal ochiq turadi; serverni to‘xtatish uchun <kbd>
 
 Android ilovasining pastki panelida **Asosiy**, **Darslar**, **Lug‘at**, **Kartalar**, **Media** va kompyuterga ulanish belgisi bor. Faol tabni qayta bossangiz, sahifa boshiga qaytasiz. **Darslar** ichidan **Grammatika** va **Goethe** ham ochiladi. **Asosiy → Bugun** oxirgi dars, taymer va so‘zni ko‘rsatadi. **Faollik** orqali statistika, kalendar va diagrammani ko‘rasiz. Lug‘atdagi **＋** yangi so‘z qo‘shadi. Boshqa bo‘limlardagi **＋** dars importini ochadi. **Qidiruv** dars va so‘zlarni topadi. Android’ning **Orqaga** tugmasi avval oynani yopadi yoki oldingi bo‘limga qaytaradi.
 
+**Media** bo‘limida ikkala pleyer ham tik ekranda ikki qatorli, yotiq to‘liq ekranda bir qatorli boshqaruv panelini ko‘rsatadi. Markazdagi tugma Movie’da filmni boshlaydi yoki pauzaga qo‘yadi, TV’da jonli efirga qaytaradi. **±10** tugmalari vaqtni suradi. **1×** orqali tezlikni tanlang. **Subtitr** matnni yoqadi yoki o‘chiradi. Karnayni bosib ovoz balandligini sozlang yoki bosib ushlab ovozni o‘chiring va yoqing. Sozlamalar belgisi subtitr ko‘rinishini ochadi. TV’da **Yozish**, Movie’da **Takror** shu panelda. Shadowing’dagi **⏮ / ⏭** oldingi yoki keyingi jumlani ijro etadi. To‘liq ekranda panel yashiringanda ekranga bir marta tegish uni qaytaradi.
+
 **Reja** veb-platformada qoladi. Android taymeri **Asosiy → Bugun** bo‘limida ishlaydi. Boshqa tabga o‘tganda vaqt va pauza tugmasi yuqorida ko‘rinadi. Tizim bildirishnomasi uchun taymerdagi qo‘ng‘iroqni bosing va Android ruxsatini bering. Android ilovani fonda to‘xtatsa, xabar qayta ochilganda kechikib kelishi mumkin.
 
 Kompyuterda `./start.sh` ishlayotganida va telefon shu Wi-Fi tarmog‘iga ulanganida ochiq ilova va brauzer darslar hamda lug‘atdagi o‘zgarishlarni taxminan har 5 soniyada tekshiradi. Har bir qurilma o‘zining ochiq tabi va o‘yindagi joyini saqlaydi.
@@ -53,7 +55,7 @@ Ekranga tegish ovozni o‘chiradi yoki yoqadi. **Jonli efirga qaytish** tugmasi 
 
 ### Maxfiylik va yangilash
 
-Android 2.2 juftlash ma’lumotlarini Android Keystore kaliti bilan shifrlaydi. Ilova yangilanganda avvalgi juftlik avtomatik ko‘chiriladi. Juftlangan telefonda yangi imzolangan `android/DeutschB1.apk` faylini mavjud ilova ustidan o‘rnating. Ilovani o‘chirish mahalliy yozuvlarni yo‘qotishi mumkin.
+Android 2.2 va undan keyingi versiyalar juftlash ma’lumotlarini Android Keystore kaliti bilan shifrlaydi. Ilova yangilanganda avvalgi juftlik avtomatik ko‘chiriladi. Juftlangan telefonda yangi imzolangan `android/DeutschB1.apk` faylini mavjud ilova ustidan o‘rnating. Ilovani o‘chirish mahalliy yozuvlarni yo‘qotishi mumkin.
 
 Platformani `./start.sh` bilan oching. HTML faylini bevosita ochgan sahifaga server profil va videolarni bermaydi. Darsdagi YouTube videosi faqat tugma bosilganda yuklanadi. TV, YouTube va onlayn tarjima xizmatlari ularga yuborilgan so‘rovlar hamda IP manzilni ko‘rishi mumkin. Kompyuterdagi profil, media va zaxiralarni himoyalash uchun diskni shifrlang.
 

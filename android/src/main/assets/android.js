@@ -46,6 +46,7 @@
     if(dialog){dialog.requestClose?.();return true;}
     if(getOpenModal()){closeAllModals();return true;}
     const full=document.fullscreenElement || document.querySelector('.movie-expanded');
+    if(full?.classList.contains('movie-tools-open')){full.querySelector('#movie-tools-toggle').click();return true;}
     if(full){full.querySelector('#movie-full,#tv-full')?.click();return true;}
     const mode=document.querySelector('[data-media][aria-pressed=true]');
     if(mode){mode.click();return true;}

@@ -335,7 +335,11 @@ const liveTV = (() => {
     desk.addEventListener('keydown',e=>{
       if(e.key==='Escape' && !extras.hidden){e.preventDefault();e.stopPropagation();closeExtras();more.focus();}
     },opts);
-    narrow.addEventListener('change',layoutControls,opts);layoutControls();
+    if (window.phonePlayer) {
+      window.phonePlayer(panel,'tv',listeners.signal,reveal);
+    } else {
+      narrow.addEventListener('change',layoutControls,opts);layoutControls();
+    }
     let idleTimer,playing=false,held=false,wakeTap=false,keyboard=false;
     let longPress;
     function cancelLongPress() {
@@ -349,7 +353,7 @@ const liveTV = (() => {
       panel.classList.remove('movie-idle');
       if (!panel.matches(":fullscreen,.movie-expanded") || !playing || failed) return;
       idleTimer=setTimeout(()=>{
-        if (!panel.matches(":fullscreen,.movie-expanded") || !extras.hidden || held || channelsPanel.matches(':popover-open') || !menu.hidden || (CSS.supports('selector(select:open)') && desk.querySelector('select:open')) || (keyboard && desk.contains(document.activeElement))) return;
+        if (!panel.matches(":fullscreen,.movie-expanded") || !extras.hidden || panel.querySelector('dialog[open]') || held || channelsPanel.matches(':popover-open') || !menu.hidden || (CSS.supports('selector(select:open)') && desk.querySelector('select:open')) || (keyboard && desk.contains(document.activeElement))) return;
         panel.classList.add('movie-idle');
       },2400);
     }
