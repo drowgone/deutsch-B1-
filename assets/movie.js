@@ -276,7 +276,20 @@ const moviePlayer = (() => {
   function mountPlayer(root) {
     root.innerHTML = `<section aria-label="Movie">
       <div class="movie-head">
-        <label class="movie-pick">Film<select id="movie-list" disabled></select></label></div>
+        <div class="movie-pick"><span id="film-label">Film</span>
+        <button type="button" id="movie-list" aria-haspopup="dialog" aria-expanded="false" aria-controls="film-panel" aria-labelledby="film-label film-current" disabled><span id="film-current">Film tanlang</span><span aria-hidden="true">▾</span></button>
+        <div id="film-panel" role="dialog" aria-label="Filmlar" class="film-popover" popover="manual">
+          <div class="film-batch-bar"><label class="bin-select-all"><input type="checkbox" data-film-all aria-label="Barchasini tanlash" title="Barchasini tanlash"><strong>Filmlar</strong></label><small data-film-count aria-live="polite"></small><button type="button" data-move hidden aria-label="Tanlanganlarni savatga ko‘chirish" title="Tanlanganlarni savatga ko‘chirish">${icon('trash-2') || '×'}</button></div>
+          <div id="film-options" role="group" aria-labelledby="film-label"></div></div></div>
+        <form id="movie-title-form" data-no-auto-read hidden><label>Film nomi<input name="title" required maxlength="200" autocomplete="off"></label>
+        <button type="submit">Saqlash</button><button type="button" data-cancel>Bekor qilish</button></form>
+        <div class="movie-library-actions">
+        <button type="button" id="movie-rename" disabled title="Film nomini tahrirlash" aria-label="Film nomini tahrirlash">${icon('pencil')}</button>
+        <button type="button" id="movie-delete" disabled title="Tanlangan videoni o‘chirish" aria-label="Tanlangan videoni o‘chirish">${icon('trash-2')}</button>
+        <button type="button" id="movie-bin" aria-controls="movie-bin-panel" aria-expanded="false">Savat</button></div></div>
+      <section id="movie-bin-panel" class="film-popover" popover="manual" aria-label="Video savati"><div class="film-batch-bar"><label class="bin-select-all"><input type="checkbox" data-bin-all disabled aria-label="Barchasini tanlash" title="Barchasini tanlash"><strong>Savat</strong></label><small data-bin-count aria-live="polite"></small>
+        <button type="button" data-bin-restore hidden aria-label="Tanlanganlarni tiklash" title="Tanlanganlarni tiklash">${icon('rotate-ccw') || '↶'}</button><button type="button" data-bin-purge hidden aria-label="Tanlanganlarni butunlay o‘chirish" title="Tanlanganlarni butunlay o‘chirish">${icon('trash-2') || '×'}</button></div>
+        <p>O‘chirilgan videolar 7 kun saqlanadi.</p><div id="movie-bin-list" aria-live="polite"></div></section>
       <p class="movie-status" role="status"></p>
       <div id="movie-screen" hidden>
         <div class="movie-player">
@@ -286,21 +299,7 @@ const moviePlayer = (() => {
             <span class="movie-loading" role="status" hidden>Yuklanmoqda…</span>
             <div class="movie-caption" hidden><span lang="de"></span><img alt="Film subtitri" hidden></div>
           </div>
-          <div class="movie-desk">
-            <div class="movie-time"><output id="movie-now">0:00</output><input id="movie-seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="Film vaqti"><span id="movie-end">0:00</span></div>
-            <div class="movie-transport">
-              <button class="movie-primary" type="button" id="movie-play">${icon('play')}<span>Ijro etish</span></button>
-              <button type="button" id="movie-back" aria-label="10 soniya orqaga" title="10 soniya orqaga · ←">${icon('rotate-ccw')}<span>10</span></button>
-              <button type="button" id="movie-forward" aria-label="10 soniya oldinga" title="10 soniya oldinga · →">${icon('rotate-cw')}<span>10</span></button>
-              <span class="movie-spacer"></span>
-              <button type="button" id="movie-mute" aria-label="Ovozni o‘chirish" title="Ovozni o‘chirish · M">${icon('volume-2')}</button>
-              <input id="movie-volume" type="range" min="0" max="1" step=".05" value="1" aria-label="Ovoz balandligi">
-              <label class="movie-speed"><select id="movie-rate" aria-label="Ijro tezligi">${rates.map(n=>`<option value="${n}">${n}×</option>`).join('')}</select></label>
-              <button type="button" id="movie-cc" aria-label="Subtitr" title="Subtitr · C" aria-pressed="true">${icon('captions')}</button>
-              <button type="button" id="movie-tools-toggle" aria-label="Shadowing paneli" title="Shadowing paneli" aria-controls="movie-study" aria-expanded="false">${icon('panel-right')}</button>
-              <button type="button" id="movie-full" aria-label="To‘liq ekran" aria-keyshortcuts="F" title="To‘liq ekran · F">${icon('maximize')}</button>
-            </div>
-          </div>
+          ${mediaTransport('movie',icon,rates)}
         </div>
         <aside class="movie-study" id="movie-study" aria-label="Shadowing">
           <div class="movie-study-head"><div><h2>${icon('headphones')} Shadowing</h2><p id="movie-sub-info"></p></div>
@@ -426,7 +425,7 @@ const moviePlayer = (() => {
       if (localSubs.has(film.id)) options.push(new Option(localSubs.get(film.id).name,'local'));
       tracks.replaceChildren(...options);
       const preferred = bookmarks.get(film.id)?.track;
-      const fallback = film.wordChunk ? 'words' : film.defaultTrack;
+      const fallback = film.name.startsWith('TV - ') && film.defaultTrack ? film.defaultTrack : film.wordChunk ? 'words' : film.defaultTrack;
       if (options.some(o => !o.disabled && o.value === preferred)) tracks.value = preferred;
       else if (options.some(o => !o.disabled && o.value === fallback)) tracks.value = fallback;
       tracks.disabled = !options.length;
@@ -544,11 +543,16 @@ const moviePlayer = (() => {
       const bitmap = selected?.kind === 'pgs';
       const endpoint = folder && folder + (bitmap ? 'index.json' : 'track.vtt');
       const key = local || [film.id,tracks.value,endpoint].join('/');
+      if (speech && !endpoint && !cues.length && key===subKey && film.transcriptStatus==='error')
+        empty.textContent='Dialoglarni tayyorlab bo‘lmadi. SRT yoki VTT faylini ochishingiz mumkin.';
       if (key === subKey) { describe(); return; }
       subRequest?.abort(); subRequest = new AbortController(); subKey = key;
       pictures = false; fullWords = false; subInfo = ''; resetLoop(); installCues([], ''); describe();
       get('#movie-dialogue-language').hidden = true;
-      if (!endpoint && !local) return;
+      if (!endpoint && !local) {
+        if(speech && film.transcriptStatus==='preparing')empty.textContent='Nemischa dialoglar audiodan tayyorlanmoqda…';
+        return;
+      }
       try {
         let data;
         if (local) data = readCues(local.text);
@@ -754,6 +758,72 @@ const moviePlayer = (() => {
     size.onchange = () => { prefs.size = size.value; screen.dataset.captionSize = prefs.size; storeProgress(); };
 
     const mobileView = mobileFullscreen(screen,controller.signal);
+    const view = get('.media-full-view');
+    const backdrop = document.createElement('div');
+    backdrop.className = 'tv-context-backdrop';
+    const menu = document.createElement('div');
+    menu.className = 'tv-context';
+    menu.setAttribute('role','group');
+    menu.setAttribute('aria-label','Film boshqaruvi');
+    menu.innerHTML = `<button type="button" data-film-play></button>
+      <label>Ijro tezligi<select data-film-rate></select></label>
+      <button type="button" data-film-cc></button>`;
+    view.append(backdrop,menu);
+    const menuRate = get('[data-film-rate]'), menuPlay = get('[data-film-play]'), menuCC = get('[data-film-cc]');
+    menuRate.append(...Array.from(rate.options,option => option.cloneNode(true)));
+    let press, swallowRelease = false;
+    function cancelPress() { clearTimeout(press?.timer); press = null; }
+    function hideMenu() { menu.hidden = backdrop.hidden = true; cancelPress(); }
+    hideMenu();
+    function syncMenu() {
+      menuPlay.textContent = video.paused ? 'Ijro etish' : 'Pauza';
+      menuRate.value = rate.value;
+      menuCC.textContent = ccOn ? 'Subtitrni o‘chirish' : 'Subtitrni yoqish';
+      menuCC.setAttribute('aria-pressed',String(ccOn));
+      menuCC.disabled = cc.disabled;
+    }
+    function openMenu(x,y) {
+      if (!full) return;
+      menu.hidden = backdrop.hidden = false;
+      syncMenu();
+      const rect = screen.getBoundingClientRect();
+      const rotated = screen.classList.contains('mobile-full') && matchMedia('(orientation:portrait)').matches;
+      menu.style.left = Math.max(6,Math.min(rotated ? y-rect.top : x-rect.left,
+        (rotated ? rect.height : rect.width)-menu.offsetWidth-6))+'px';
+      menu.style.top = Math.max(6,Math.min(rotated ? rect.right-x : y-rect.top,
+        (rotated ? rect.width : rect.height)-menu.offsetHeight-6))+'px';
+      menuPlay.focus({preventScroll:true});
+    }
+    menuPlay.onclick = () => { hideMenu(); stage.focus({preventScroll:true}); togglePlay(); };
+    menuRate.onchange = () => { rate.value = menuRate.value; rate.dispatchEvent(new Event('change')); };
+    menuCC.onclick = () => { cc.click(); syncMenu(); };
+    backdrop.onclick = () => { hideMenu(); stage.focus({preventScroll:true}); };
+    menu.onkeydown = e => { if(e.key==='Escape'){e.preventDefault();e.stopPropagation();backdrop.click();} };
+    const opts = {signal:controller.signal};
+    for(const type of ['play','pause','ended']) video.addEventListener(type,()=>{if(!menu.hidden)syncMenu();},opts);
+    screen.addEventListener('contextmenu',e=>{
+      if(!full)return;
+      e.preventDefault();e.stopPropagation();
+      if(press || e.pointerType==='touch' || e.pointerType==='pen')swallowRelease=true;
+      cancelPress();
+      if(menu.hidden)openMenu(e.clientX,e.clientY);
+    },opts);
+    screen.addEventListener('pointerdown',e=>{
+      cancelPress();swallowRelease=false;
+      if(!full || !menu.hidden || !stage.contains(e.target) || !e.isPrimary || e.pointerType==='mouse' || e.button!==0)return;
+      e.preventDefault();
+      const {clientX:x,clientY:y,pointerId:id}=e;
+      press={x,y,id,timer:setTimeout(()=>{swallowRelease=true;openMenu(x,y);},500)};
+    },opts);
+    screen.addEventListener('pointermove',e=>{
+      if(press?.id===e.pointerId && Math.hypot(e.clientX-press.x,e.clientY-press.y)>10)cancelPress();
+    },opts);
+    for(const type of ['pointerup','pointercancel'])window.addEventListener(type,cancelPress,opts);
+    screen.addEventListener('click',e=>{
+      if(swallowRelease && e.detail){swallowRelease=false;e.preventDefault();e.stopImmediatePropagation();}
+    },{...opts,capture:true});
+    controller.signal.addEventListener('abort',cancelPress,{once:true});
+    window.addEventListener('resize',hideMenu,opts);
     function wake() {
       if (screen.classList.contains('mobile-full')) return;
       screen.classList.remove('movie-idle'); clearTimeout(hideTimer);
@@ -765,7 +835,7 @@ const moviePlayer = (() => {
     function fullLabel() {
       mobileView.sync();
       full = document.fullscreenElement === screen || screen.classList.contains('movie-expanded');
-      if (!full) { toolsToggle.setAttribute('aria-expanded','false'); screen.classList.remove('movie-tools-open'); }
+      if (!full) { hideMenu(); toolsToggle.setAttribute('aria-expanded','false'); screen.classList.remove('movie-tools-open'); }
       setIcon(get('#movie-full'),full?'minimize':'maximize', full?'To‘liq ekrandan chiqish':'To‘liq ekran');
       wake();
     }
@@ -812,7 +882,238 @@ const moviePlayer = (() => {
         saveMovieSubtitles();
       } catch { if (!stopped && film?.id === id) status.textContent = 'Faylda vaqt belgili subtitr topilmadi. SRT yoki VTT faylini tanlang.'; }
     };
-    list.onchange = choose;
+    const remove = get('#movie-delete');
+    const rename = get('#movie-rename'), bin = get('#movie-bin');
+    const binPanel = get('#movie-bin-panel'), binList = get('#movie-bin-list');
+    const picker=get('#film-panel'), move=get('[data-move]'), purge=get('[data-bin-purge]');
+    const marked=new Set(), markedTrash=new Set();
+    const filmAll=get('[data-film-all]'), trashAll=get('[data-bin-all]'), restore=get('[data-bin-restore]');
+    let trashIds=[], activePanel, batchBusy=false;
+    function toggleAll(ids,markedItems){
+      const clear=ids.every(id=>markedItems.has(id));
+      markedItems.clear();
+      if(!clear)for(const id of ids)markedItems.add(id);
+    }
+    filmAll.onclick=()=>{
+      toggleAll(catalog.map(item=>item.id),marked);renderPicker();
+    };
+    trashAll.onclick=()=>{
+      toggleAll(trashIds,markedTrash);
+      for(const check of binList.querySelectorAll('input[type=checkbox]'))check.checked=markedTrash.has(check.value);
+      batchLabels();
+    };
+    function positionPanel(){
+      if(!activePanel)return;
+      const anchor=activePanel===picker?list:bin, rect=anchor.getBoundingClientRect();
+      const width=Math.min(innerWidth-16,activePanel===picker?Math.max(260,rect.width):430);
+      const above=rect.top-12, below=innerHeight-rect.bottom-12;
+      const upwards=below<220 && above>below;
+      Object.assign(activePanel.style,{width:width+'px',maxHeight:Math.max(80,upwards?above:below)+'px',
+        left:Math.max(8,Math.min(innerWidth-width-8,activePanel===picker?rect.left:rect.right-width))+'px',
+        top:upwards?'auto':(rect.bottom+5)+'px',bottom:upwards?(innerHeight-rect.top+5)+'px':'auto'});
+    }
+    function dismissPanel(){
+      if(!activePanel)return;
+      activePanel.hidePopover();
+      (activePanel===picker?list:bin).setAttribute('aria-expanded','false');
+      activePanel=null;
+    }
+    function showPanel(panel,anchor){
+      dismissPanel(); activePanel=panel; positionPanel(); panel.showPopover();
+      anchor.setAttribute('aria-expanded','true');
+    }
+    window.addEventListener('resize',positionPanel,{signal:controller.signal});
+    window.addEventListener('scroll',positionPanel,{capture:true,passive:true,signal:controller.signal});
+    document.addEventListener('pointerdown',e=>{
+      if(activePanel && !activePanel.contains(e.target) && !(activePanel===picker?list:bin).contains(e.target))dismissPanel();
+    },{capture:true,signal:controller.signal});
+    document.addEventListener('keydown',e=>{
+      if(activePanel && e.key==='Escape'){
+        const anchor=activePanel===picker?list:bin;
+        e.preventDefault();dismissPanel();anchor.focus();
+      }
+    },{signal:controller.signal});
+    function batchLabels(){
+      filmAll.disabled=batchBusy || !catalog.length;
+      filmAll.checked=!!catalog.length && marked.size===catalog.length;
+      filmAll.indeterminate=!!marked.size && !filmAll.checked;
+      move.hidden=!marked.size;
+      get('[data-film-count]').textContent=marked.size ? marked.size+' ta tanlangan' : '';
+      trashAll.disabled=batchBusy || !trashIds.length;
+      trashAll.checked=trashIds.length>0 && markedTrash.size===trashIds.length;
+      trashAll.indeterminate=markedTrash.size>0 && !trashAll.checked;
+      restore.hidden=purge.hidden=!markedTrash.size;
+      get('[data-bin-count]').textContent=markedTrash.size ? markedTrash.size+' ta tanlangan' : '';
+      restore.disabled=batchBusy || !markedTrash.size;
+      move.disabled=batchBusy || !marked.size;
+      purge.disabled=batchBusy || !markedTrash.size;
+    }
+    async function applyMovieAction(ids,action){
+      if(batchBusy || !ids.length)return;
+      const fromTrash=action!=='remove';
+      batchBusy=true; batchLabels(); let completed=0, conflict=false;
+      try{
+        for(const id of ids){
+          const url=(fromTrash?'/api/movie-trash/':'/api/movies/')+id+'/'+action;
+          try {
+            const res=await fetch(base+url,{method:'POST',signal:controller.signal});
+            if(res.ok){completed++;(fromTrash?markedTrash:marked).delete(id);}
+            if(action==='restore' && res.status===409)conflict=true;
+          }catch{if(stopped)return;}
+        }
+        if(!stopped){
+          const msg=completed+' ta video '+{restore:'tiklandi.',purge:'butunlay o‘chirildi.',remove:'savatga ko‘chirildi.'}[action];
+          window.showToast?.(msg+(conflict?' Shu nomdagi fayl movie papkasida mavjud.':completed<ids.length?' Ayrim videolar uchun amal bajarilmadi.':''),completed===ids.length?'success':'error');
+          if(activePanel===binPanel)await loadBin();
+          if(!fromTrash && completed===ids.length){
+            marked.clear();
+            move.hidden=true;renderPicker();dismissPanel();list.focus({preventScroll:true});
+          }
+        }
+      }finally{batchBusy=false;batchLabels();}
+    }
+    move.onclick=()=>applyMovieAction([...marked],'remove');
+    purge.onclick=()=>applyMovieAction([...markedTrash],'purge');
+    restore.onclick=()=>applyMovieAction([...markedTrash],'restore');
+    function moviePreview(collection,id) {
+      const preview = document.createElement('span'), image = new Image();
+      preview.className = 'movie-trash-preview';
+      preview.setAttribute('aria-hidden','true');
+      preview.innerHTML = icon('film');
+      image.alt=''; image.loading='lazy'; image.decoding='async';
+      image.onerror=()=>image.remove();
+      image.src=base+'/api/'+collection+'/'+id+'/thumbnail';
+      preview.append(image);
+      return preview;
+    }
+    let binRequest = 0;
+    async function loadBin() {
+      const request = ++binRequest;
+      try {
+        const res = await fetch(base+'/api/movie-trash',{cache:'no-store',signal:controller.signal});
+        if (!res.ok) throw Error();
+        const items = await res.json();
+        if (request !== binRequest || stopped) return;
+        trashIds=items.map(item=>item.id);
+        for(const id of markedTrash)if(!items.some(item=>item.id===id))markedTrash.delete(id);
+        batchLabels();binList.replaceChildren();
+        if (!items.length) binList.textContent = 'Savat bo‘sh.';
+        for (const item of items) {
+          const row = document.createElement('div'), info = document.createElement('div');
+          const title = document.createElement('strong'), expiry = document.createElement('small');
+          title.textContent = item.name;
+          expiry.textContent = 'Saqlash muddati · '+new Date(item.expires*1000).toLocaleString('uz-UZ');
+          const preview=moviePreview('movie-trash',item.id);
+          title.title=item.name;
+          info.append(title,expiry); const check=document.createElement('input');
+          check.type='checkbox';check.value=item.id;check.checked=markedTrash.has(item.id);check.setAttribute('aria-label',item.name+' — tanlash');
+          check.onchange=()=>{if(check.checked)markedTrash.add(item.id);else markedTrash.delete(item.id);batchLabels();};
+          row.append(check,preview,info);
+          binList.append(row);
+        }
+      } catch { if (!stopped && request===binRequest){trashIds=[];markedTrash.clear();batchLabels();binList.textContent='Savatni yuklab bo‘lmadi.';} }
+    }
+    bin.onclick=()=>{
+      if(activePanel===binPanel){dismissPanel();return;}
+      showPanel(binPanel,bin);loadBin();
+    };
+    const editor=get('#movie-title-form'), titleInput=editor.elements.namedItem('title');
+    const cancelTitle=editor.querySelector('[data-cancel]');
+    let editingId='';
+    function closeEditor() {
+      editingId=''; editor.hidden=true; list.parentElement.hidden=false;
+      rename.hidden=remove.hidden=false; rename.focus();
+    }
+    rename.onclick=()=>{
+      const selected=catalog.find(item=>item.id===list.value);
+      if (!selected) return;
+      editingId=selected.id; titleInput.value=selected.name;
+      list.parentElement.hidden=rename.hidden=remove.hidden=true; editor.hidden=false;
+      titleInput.setCustomValidity(''); titleInput.focus(); titleInput.select();
+    };
+    cancelTitle.onclick=closeEditor;
+    titleInput.oninput=()=>titleInput.setCustomValidity('');
+    editor.onkeydown=e=>{if(e.key==='Escape' && !titleInput.disabled){e.preventDefault();e.stopPropagation();closeEditor();}};
+    editor.onsubmit=async e=>{
+      e.preventDefault();
+      const title=titleInput.value.trim();
+      if (!title) {titleInput.setCustomValidity('Film nomini kiriting.'); titleInput.reportValidity(); return;}
+      if (!editingId || titleInput.disabled) return;
+      const key=editingId;
+      for(const control of editor.elements)control.disabled=true;
+      try {
+        const res=await fetch(base+'/api/movies/'+key+'/title',{method:'POST',body:title,signal:controller.signal});
+        if (!res.ok) throw Error();
+        if (!stopped) {
+          const entry=catalog.find(item=>item.id===key);
+          if(entry)entry.name=title;
+          renderPicker();
+          closeEditor(); window.showToast?.('Film nomi saqlandi.','success');
+        }
+      } catch { if (!stopped) status.textContent='Film nomini saqlab bo‘lmadi.'; }
+      finally { for(const control of editor.elements)control.disabled=false; }
+    };
+    remove.onclick=()=>{if(list.value)applyMovieAction([list.value],'remove');};
+    const options=get('#film-options'), current=get('#film-current');
+    let pickerSignature;
+    function renderPicker() {
+      const selected=catalog.find(item=>item.id===list.value);
+      current.textContent=selected?.name || 'Film tanlang';
+      const signature=JSON.stringify(catalog.map(item=>[item.id,item.name]));
+      if(signature!==pickerSignature){
+        const focused=options.contains(document.activeElement) && document.activeElement.value;
+        pickerSignature=signature;
+        options.replaceChildren(...catalog.map(item=>{
+          const row=document.createElement('button'), name=document.createElement('span');
+          row.type='button'; row.value=item.id; const group=document.createElement('div'), check=document.createElement('input');
+          check.type='checkbox'; check.value=item.id; check.setAttribute('aria-label',item.name+' — tanlash');
+          name.textContent=item.name;
+          row.append(moviePreview('movies',item.id),name);
+          group.append(check,row);return group;
+        }));
+        if(focused) [...options.querySelectorAll('button')].find(row=>row.value===focused)?.focus();
+      }
+      for(const id of marked)if(!catalog.some(item=>item.id===id))marked.delete(id);
+      for(const group of options.children){
+        const [check,row]=group.children;
+        check.checked=marked.has(check.value);
+        row.setAttribute('aria-current',String(row.value===list.value));
+      }
+      batchLabels();
+      if(!selected)closePicker();
+    }
+    function closePicker() {
+      if(activePanel===picker)dismissPanel();
+    }
+    function openPicker() {
+      showPanel(picker,list);
+      options.querySelector('[aria-current="true"]')?.focus();
+    }
+    options.onchange=e=>{
+      if(!e.target.matches('input[type=checkbox]'))return;
+      if(e.target.checked)marked.add(e.target.value);else marked.delete(e.target.value);
+      batchLabels();
+    };
+    list.onclick=()=>activePanel===picker?closePicker():openPicker();
+    list.onkeydown=e=>{
+      if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();openPicker();}
+    };
+    options.onclick=e=>{
+      const row=e.target.closest('button');
+      if(!row)return;
+      list.value=row.value; renderPicker(); closePicker(); list.focus(); choose();
+    };
+    options.onkeydown=e=>{
+      const row=e.target.closest('button');
+      if(e.key==='Escape'){e.preventDefault();closePicker();list.focus();return;}
+      if(!row)return;
+      const buttons=[...options.querySelectorAll('button')], index=buttons.indexOf(row);
+      const target={ArrowDown:buttons[index+1],ArrowUp:buttons[index-1],Home:buttons[0],End:buttons.at(-1)};
+      if(e.key in target){e.preventDefault();target[e.key]?.focus();}
+    };
+    list.parentElement.addEventListener('focusout',e=>{
+      if(e.relatedTarget && !list.parentElement.contains(e.relatedTarget))closePicker();
+    });
     async function refresh() {
       try {
         const res = await fetch(base + '/api/movies', {signal:controller.signal, cache:'no-store'});
@@ -823,9 +1124,10 @@ const moviePlayer = (() => {
         if (signature !== snapshot) {
           const old = list.value || lastFilm;
           catalog = movies; snapshot = signature;
-          list.replaceChildren(...movies.map(m => new Option(m.name.replace(/\.$/,''),m.id)));
-          if (movies.some(m=>m.id===old)) list.value = old;
-          list.disabled = !movies.length; choose();
+          if(editingId && !movies.some(m=>m.id===editingId))closeEditor();
+          list.value=movies.some(m=>m.id===old)?old:(movies[0]?.id || '');
+          renderPicker();
+          remove.disabled = !movies.length; rename.disabled = list.disabled = !movies.length; choose();
         }
       } catch {
         if (stopped) return;

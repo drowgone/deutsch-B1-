@@ -1,5 +1,5 @@
 (() => {
-  const cards = {timer:['Dars taymeri',12],stats:['Kunlik statistika',12],lesson:['Faol dars',8],word:['Tasodifiy so‘z',4],chart:['Oxirgi 7 kun',8],rules:['Oltin qoidalar',4],plan:['Dars bloklari',8]};
+  const cards = {timer:['Dars taymeri',12],stats:['Kunlik statistika',12],activity:['Faollik diagrammasi',12],lesson:['Faol dars',8],word:['Tasodifiy so‘z',4],chart:['Darslarni baholash',8],rules:['Oltin qoidalar',4],plan:['Dars bloklari',8]};
   const GAP=16, MAX_GAP=36, clamp=(n,a,b)=>Math.min(Math.max(a,n),b), keys=Object.keys(cards);
   const collide=(a,b)=>a.x<b.x+b.w+GAP-.75 && b.x<a.x+a.w+GAP-.75 && a.y<b.y+b.h+GAP-.75 && b.y<a.y+a.h+GAP-.75;
   const profile=()=>matchMedia('(max-width:760px)').matches?'compact':'wide';
@@ -141,7 +141,7 @@
     const snapshots = {...savedSnapshots};
     const keep = tools.querySelector('[data-layout-save]');
     const restore = tools.querySelector('[data-layout-restore]');
-    const nodes={timer:root.querySelector('.focus-dashboard'),stats:root.querySelector('#study-report')};for(const n of columns.querySelectorAll('[data-layout-card]'))nodes[n.dataset.layoutCard]=n;
+    const nodes={timer:root.querySelector('.focus-dashboard'),stats:root.querySelector('#study-report'),activity:root.querySelector('#study-chart-card')};for(const n of columns.querySelectorAll('[data-layout-card]'))nodes[n.dataset.layoutCard]=n;
     const homes=new Map();for(const n of Object.values(nodes).filter(Boolean)){const m=document.createComment('widget');n.before(m);homes.set(n,m)}
     let order=[...new Set([...(Array.isArray(saved?.order)?saved.order:[]),...keys])].filter(k=>keys.includes(k)&&nodes[k]);
     let layouts=structuredClone(saved?.layouts||{}),legacy=saved,grid,boxes={},observer,gesture,rects={},frame=0;

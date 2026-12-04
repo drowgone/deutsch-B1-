@@ -25,6 +25,8 @@ Oddiy ishga tushirishda terminal ochiq turadi; serverni to‘xtatish uchun <kbd>
 
 ## Mashq tanlash
 
+Nemischa so‘z ustida kursorni bir lahza tuting: lug‘atda topilsa, uning asosiy shakli va o‘zbekcha tarjimasi ko‘rinadi. Masalan, **Häusern → das Haus**, **ging → gehen**. Iboraning istalgan qismiga boring: **zu Hause** birga belgilanadi va «uyda» deb ko‘rsatiladi. **Ich biege rechts ab** gapida esa **biege** yoki **ab** ustida ikkala bo‘lak belgilanib, **abbiegen — burilmoq** tarjimasi chiqadi. Tarjima yetishmasa, so‘zni belgilang va **o‘ng tugma → Tarjima kiritish**ni tanlang. Tarjimani saqlashingiz bilan so‘z shaxsiy lug‘atingizga qo‘shiladi.
+
 | Maqsad | Qayerga kirish | Nimadan boshlash |
 | --- | --- | --- |
 | Bugungi ishni rejalash | **Bosh sahifa → Reja** | O‘quv blokini tanlang. Oddiy taymerda muddatni, Pomodoroda sikllar sonini belgilang. |
@@ -80,6 +82,8 @@ Vosk’ning `vosk-model-small-de-0.15` modelini alohida olib, `.speech-runtime/v
 </details>
 
 ## Dars importi
+
+Mahalliy server orqali yangi dars saqlanganda u avtomatik ravishda Obsidian’dagi **Deutsch B1 → Platforma darslari** papkasiga Markdown qayd sifatida yoziladi. Vault ichidagi **Darslar xaritasi**dan darsni tanlang. Uning matni, dialogi, grammatikasi va mashqlari alohida qaydlarda ochiladi. So‘z va ibora qaydlarida ular keltirilgan darslarga havolalar bor. Obsidian ochiq turishi shart emas. Vault manzili: `~/Documents/Deutsch B1`. Mavjud darsni tahrirlash oldingi qaydni almashtirmaydi.
 
 **Dars qo‘shish** oynasida import turini maqsadga qarab tanlang: **Jadval xabaridan import** — butun dars uchun; **Ommaviy so‘zlar (CSV/JSON)** — faqat lug‘at uchun. To‘liq dars JSON’ini lug‘at maydoniga joylamang.
 

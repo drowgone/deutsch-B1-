@@ -17,6 +17,8 @@
   }
 
   function lookup(text) {
+    const gloss = wordGloss.find(text);
+    if (gloss) return gloss.uz;
     const key = normalizeAnswer(text);
     if (!key) return '';
     const match = pair => pair && typeof pair.de === 'string' && normalizeAnswer(pair.de) === key;
@@ -39,12 +41,12 @@
 
   function scheduleReading() {
     clearTimeout(selectionTimer);
-    if (dragging || !menu.hidden) return;
+    if (dragging || !menu.hidden || document.activeElement?.closest('[data-no-auto-read]')) return;
     selectionTimer = setTimeout(() => {
       const selection = window.getSelection();
       const node = selection?.anchorNode;
       const parent = node?.nodeType === 1 ? node : node?.parentElement;
-      if (parent?.closest('#text-menu, #speech-captions') || document.activeElement?.closest('#text-menu, #speech-captions')) return;
+      if (parent?.closest('#text-menu, #speech-captions') || document.activeElement?.closest('#text-menu, #speech-captions, #add-word-modal, [data-no-auto-read]')) return;
       const text = selectedText();
       if (!text) { lastRead = ''; return; }
       if (!/\p{L}/u.test(text) || text === lastRead) return;
@@ -108,8 +110,10 @@
       translateButton.removeAttribute('aria-expanded');
     }
     translateButton.querySelector('span').textContent = translation || !text ? 'O‘zbekchaga tarjima' : 'Google Tarjimonda tarjima ↗';
+    const add = menu.querySelector('[data-text-command="add-gloss"]');
+    add.hidden = !text || text.length>120 || !wordGloss.expression(text);
     meaning.hidden = true;
-    menu.querySelectorAll('button').forEach(b => { b.disabled = !text && b.dataset.textCommand !== 'reload'; });
+    menu.querySelectorAll('button').forEach(b => { b.disabled = b.hidden || !text && b.dataset.textCommand !== 'reload'; });
     menu.hidden = false;
     const rect = returnFocus.getBoundingClientRect();
     const keyboard = !event.clientX && !event.clientY && event.button !== 2;
@@ -130,6 +134,21 @@
       return;
     }
     closeMenu(true);
+    if (command === 'add-gloss') {
+      document.getElementById('add-word-form').reset();
+      setWordSelection(text);
+      const known = wordGloss.find(text);
+      const base = known?.lemma || text;
+      const word = getAllWords().find(w => fullGermanWord(w) === base || w.de === base);
+      document.getElementById('cw-article').value = word?.art || (/\s/.test(base.trim()) ? 'phrase' : 'other');
+      syncWordFields();
+      document.getElementById('cw-de').value = word?.de || base;
+      document.getElementById('cw-uz').value = word?.uz || known?.uz || '';
+      document.getElementById('cw-context-uz').value = known?.uz && known.uz !== word?.uz ? known.uz : '';
+      setModalOpen('add-word-modal', true);
+      document.getElementById('cw-de').focus();
+      return;
+    }
     if (command === 'reload') location.reload();
     if (command === 'listen') speakGerman(text, null, true);
     if (command === 'translate') {

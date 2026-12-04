@@ -46,7 +46,10 @@ def words_for(path, dest, audio, duration, part):
     target = directory / f"{part}.json"
     with chunk_locks[hash(target) % len(chunk_locks)]:
         if target.exists():
-            return json.loads(target.read_text())
+            try:
+                return json.loads(target.read_text())
+            except (UnicodeError, json.JSONDecodeError):
+                pass  # Regenerate an incomplete cached chunk from the audio.
         with workers:
             start, end = part * CHUNK, min((part + 1) * CHUNK, duration)
             offset = max(0, start - 1.8)

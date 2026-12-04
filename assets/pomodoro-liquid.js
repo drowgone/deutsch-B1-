@@ -138,7 +138,7 @@
     }, 450);
   }
 
-  window.pomodoroLiquid = {restorePools, reset, shakeCard, onWetEdge};
+  window.pomodoroLiquid = {restorePools, reset, shakeCard, onWetEdge, landInPool};
   restorePools(workspace.tomatoPools);
 
   function resize() {
@@ -172,8 +172,7 @@
   }
 
   const wetEdges = [];
-  let spray = [], lastFeet, lastSplash = 0, lastSlip = 0, reaction;
-  const sprite = document.getElementById('parkour-avatar');
+  let spray = [], lastFeet, lastSplash = 0, lastSlip = 0;
 
   function splashAt(x,y,count,power,drift = 0) {
     for (let i=0; i<count; i++) {
@@ -183,24 +182,38 @@
     if (spray.length > 96) spray.splice(0,spray.length-96);
   }
 
-  function stagger(direction,slide) {
-    reaction?.cancel();
-    const distance = slide ? 5 : 3;
-    reaction = sprite.animate([
-      {translate:'0px',rotate:'0deg'},
-      {translate:(direction*distance)+'px '+(slide ? '0px' : '2px'),rotate:(direction*(slide ? 5 : 7))+'deg',offset:.45},
-      {translate:'0px',rotate:'0deg'}
-    ],{duration:slide ? 580 : 220,easing:'ease-in-out'});
+  function stagger(direction,slide,impact=false) {
+    if(impact && document.getElementById('avatar-world')?.dataset.recovery) return; // Footer landing supplies its own impact pose; the spray already fired.
+    playMiloReaction((impact?'splash':slide?'slip':'hit')+':'+(direction<0?'left':'right'),impact?500:slide?580:220);
+
   }
 
   function onWetEdge(point) {
     if (!session || paused || !dripsEnabled || !canvas.isConnected) return false;
-    const edge = wetEdges.find(e => point.x >= e.left && point.x <= e.right &&
-      point.y >= e.top-4 && point.y <= e.bottom+2);
-    if (!edge || !edge.el.isConnected) return false;
-    const y = Math.max(edge.top+1,point.y);
-    return edge.el.contains(document.elementFromPoint(point.x,y)) ||
-      (edge.el.matches('.media-surface') && document.elementsFromPoint(point.x,y).includes(edge.el));
+    const reach = 5 * (point.size || 1);
+    return wetEdges.some(edge => {
+      if (point.x < edge.left-reach || point.x > edge.right+reach ||
+          point.y < edge.top-4 || point.y > edge.bottom+2 || !edge.el.isConnected) return false;
+      const x = Math.max(edge.left+1,Math.min(edge.right-1,point.x));
+      const y = Math.max(edge.top+2,point.y+1);
+      const hit = document.elementFromPoint(x,y);
+      return edge.el.contains(hit) || (edge.el.matches('.media-surface') &&
+        edge.el.parentElement.contains(hit));
+    });
+  }
+
+  function landInPool(x, previousY, y, drift=0, box=footer.getBoundingClientRect()) {
+    if (!session || paused || !dripsEnabled || !canvas.isConnected) return false;
+    for (const pool of pools) {
+      const offset=(x-box.left-pool.fraction*box.width)/pool.width;
+      if (Math.abs(offset)>=1) continue;
+      const surface=box.top-pool.depth*Math.sqrt(1-offset*offset);
+      if (previousY<=surface && y>=surface) {
+        splashAt(x,surface,24,Math.min(235,125+(y-previousY)*6),drift*2);
+        return true;
+      }
+    }
+    return false;
   }
 
   function crossSauce(feet,time,footerBox) {
@@ -208,18 +221,13 @@
     lastFeet = feet && {...feet,sx:scrollX,sy:scrollY};
     if (!prev || !feet || !feet.moving || prev.sx!==scrollX || prev.sy!==scrollY) return;
     const dx=feet.x-prev.x, dy=feet.y-prev.y;
-    if (Math.hypot(dx,dy)>75 || time-lastSplash<120) return;
-    for (const pool of pools) {
-      const center=footerBox.left+pool.fraction*footerBox.width;
-      const u=(feet.x-center)/pool.width;
-      if (Math.abs(u)>=1) continue;
-      const top=footerBox.top-pool.depth*Math.sqrt(1-u*u);
-      if (dy>0 && prev.y<=top && feet.y>=top) {
-        splashAt(feet.x,top,24,Math.min(235,125+dy*6),dx*2);
-        stagger(Math.sign(dx)||1,false); lastSplash=time; return;
-      }
+    if (Math.hypot(dx,dy)>75) return;
+    if (!feet.footerFall && dy>0 && landInPool(feet.x, prev.y, feet.y, dx, footerBox)) {
+      stagger(Math.sign(dx)||1,false,true);
+      lastSplash=time;
+      return;
     }
-    if (Math.abs(dx)<.15 && Math.abs(dy)<1) return;
+    if (time-lastSplash<120 || (Math.abs(dx)<.15 && Math.abs(dy)<1)) return;
     if (!onWetEdge(feet)) return;
     lastSplash=time;
     splashAt(feet.x,feet.y,6,62,-dx*4);
@@ -994,7 +1002,7 @@
       dripsEnabled = allowDrips;
     }
     if (!active || !allowDrips || reduced.matches || forced.matches) {
-      spray=[]; lastFeet=null; reaction?.cancel();
+      spray=[]; lastFeet=null;
     }
     session = active;
     const freeze = active && root.hasAttribute('data-tomato-paused');

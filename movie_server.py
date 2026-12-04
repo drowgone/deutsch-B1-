@@ -17,10 +17,14 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import uuid
+import html
 import threading
 import time
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from contextlib import closing
 from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -117,6 +121,22 @@ def request_conversion(key):
         return True
 
 
+transcripts = ThreadPoolExecutor(max_workers=1)
+
+
+def prepare_recording_transcript(path, key):
+    try:
+        if path.exists() and movie_key(path) == key:
+            movie_words.export(path)
+    except FileExistsError:
+        pass
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print("TV transcript:", error, flush=True)
+        update(key, transcriptStatus="error")
+        return
+    update(key, transcriptStatus="ready")
+
+
 def index_movie(path, key):
     dest = CACHE / key
     try:
@@ -166,6 +186,10 @@ def index_movie(path, key):
                audio="Nemischa audio" if audio and german(audio) else ("Asl audio · nemischa trek aniqlanmadi" if audio else "Audio treki yo‘q"),
                sub=cached_sub, note=(("" if cached_sub else "Subtitr ajratilmoqda…") if sub else
                ("Nemischa rasmli subtitr" if picture else "Nemischa subtitr topilmadi.")))
+        if (path.name.startswith("TV - ") and not subtitles and audio and german(audio)
+                and movie_words.available() and not path.with_name(path.stem.rstrip(".") + ".auto.words.de.srt").exists()):
+            update(key, transcriptStatus="preparing")
+            transcripts.submit(prepare_recording_transcript, path, key)
         if not direct and not cached and not streaming:
             request_conversion(key)
         if sub and not cached_sub:
@@ -184,9 +208,78 @@ def index_movie(path, key):
         update(key, status="error", note="MKV faylini o‘qib bo‘lmadi.")
 
 
+TRASH_LIFETIME = 7 * 24 * 3600
+
+
+def movie_key(path):
+    stat = path.stat()
+    return hashlib.sha256(f"{path.name}:{stat.st_size}:{stat.st_mtime_ns}".encode()).hexdigest()[:32]
+
+
+def movie_title(path, key):
+    try:
+        return (CACHE / key / "title.txt").read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return path.stem
+
+
+def trash_items():
+    # Each original removal already used a dedicated directory. Its mtime
+    # records the move even for videos trashed before this UI existed.
+    trash = MOVIES / ".trash"
+    if trash.is_symlink():
+        raise OSError("Invalid trash directory")
+    for folder in trash.glob("*"):
+        if folder.is_symlink() or not folder.is_dir() or not re.fullmatch(r"[0-9a-f]{32}", folder.name):
+            continue
+        files = list(folder.iterdir())
+        if len(files) == 1 and files[0].suffix.lower() == ".mkv" and not files[0].is_symlink() and files[0].is_file():
+            yield files[0], folder.stat().st_mtime + TRASH_LIFETIME
+
+
+thumbnail_slots = threading.Semaphore(2)
+
+
+@lru_cache(maxsize=96)
+def movie_thumbnail(path, identity):
+    with thumbnail_slots:
+        for position in ("1", "0"):
+            result = subprocess.run([
+                "ffmpeg", "-nostdin", "-loglevel", "error", "-protocol_whitelist", "file",
+                "-ss", position, "-threads", "1", "-i", str(path), "-map", "0:v:0",
+                "-frames:v", "1", "-vf", "scale=192:108:force_original_aspect_ratio=decrease",
+                "-threads", "1", "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"
+            ], capture_output=True, timeout=10)
+            if result.returncode == 0 and result.stdout:
+                return result.stdout
+    raise ValueError("No video frame")
+
+
+def purge_video(path):
+    key = movie_key(path)
+    if key not in catalog and (CACHE / key).is_dir():
+        shutil.rmtree(CACHE / key)
+    path.unlink()
+    path.parent.rmdir()
+
+
+def clean_trash():
+    with lock:
+        for path, expires in trash_items():
+            if expires <= time.time():
+                purge_video(path)
+
+
 def watch():
     previous = set()
+    next_cleanup = 0
     while True:
+        if time.monotonic() >= next_cleanup:
+            try:
+                clean_trash()
+            except OSError as error:
+                print("Movie trash:", error, flush=True)
+            next_cleanup = time.monotonic() + 60
         seen = set()
         files = list(MOVIES.glob("*"))
         subs = [f for f in files if f.suffix.lower() in {".vtt", ".srt"} and not f.is_symlink() and f.is_file()]
@@ -194,19 +287,20 @@ def watch():
             if path.suffix.lower() != ".mkv" or path.is_symlink() or not path.is_file():
                 continue
             try:
-                stat = path.stat()
+                key = movie_key(path)
             except OSError:
                 continue
-            key = hashlib.sha256(f"{path.name}:{stat.st_size}:{stat.st_mtime_ns}".encode()).hexdigest()[:32]
             seen.add(key)
             sidecars = movie_tracks.sidecars(path, subs)
             with lock:
-                entry = catalog.setdefault(key, {"id": key, "name": path.stem, "status": "pending"})
+                sources[key] = path
+                if key not in catalog:
+                    catalog[key] = {"id": key, "name": movie_title(path, key), "status": "pending"}
+                entry = catalog[key]
                 external[key] = {t["id"]: path for t,path in sidecars}
                 entry["files"] = [t for t,_ in sidecars]
                 start = key in previous and entry["status"] == "pending"
                 if start:
-                    sources[key] = path
                     entry["status"] = "probing"
             if start:
                 indexers.submit(index_movie, path, key)
@@ -218,6 +312,86 @@ def watch():
                 plans.pop(key, None)
         previous = seen
         time.sleep(1)
+
+
+def save_tv_clip(source, folder, channel, ext, cues, title=None):
+    name = re.sub(r"[^\w .-]", "", channel)[:64].strip() or "TV"
+    title = title or f"TV - {name} - {time.strftime('%Y-%m-%d %H-%M-%S')} - {uuid.uuid4().hex[:6]}"
+    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file",
+           "-f", "mov" if ext == "mp4" else "matroska", "-i", str(source)]
+    if cues:
+        def stamp(ms):
+            return f"{ms//3600000:02}:{ms//60000%60:02}:{ms//1000%60:02}.{ms%1000:03}"
+        sub = folder / "captions.vtt"
+        with sub.open("w", encoding="utf8") as f:
+            f.write("WEBVTT\n\n")
+            for start, end, text in cues:
+                if not (type(start) is int and type(end) is int and 0 <= start < end and isinstance(text,str)):
+                    raise ValueError("Invalid cue")
+                f.write(f"{stamp(start)} --> {stamp(end)}\n{html.escape(' '.join(text.split()))}\n\n")
+        cmd += ["-f","webvtt","-i",str(sub)]
+    cmd += ["-map","0:v:0","-map","0:a:0","-c","copy","-metadata:s:a:0","language=deu"]
+    if cues:
+        cmd += ["-map","1:0","-c:s","srt","-metadata:s:s:0","language=deu","-disposition:s:0","default"]
+    out = folder / "ready.mkv"
+    subprocess.run(cmd+[str(out)],check=True,timeout=600)
+    out.replace(MOVIES / (title+".mkv"))
+    return title
+
+
+# Each committed part contains the MediaRecorder bytes and that interval's cues.
+# Atomic replacement keeps an interrupted upload out of the recovery sequence.
+TV_DRAFTS = MOVIES / ".recording"
+draft_locks = [threading.Lock() for _ in range(32)]
+
+
+def draft_lock(key):
+    return draft_locks[int(key[:2], 16) % len(draft_locks)]
+
+
+def finish_draft(folder):
+    parts = sorted(folder.glob("*.part"))
+    if not parts:
+        raise ValueError("Empty recording")
+    cues = []
+    with tempfile.TemporaryDirectory(dir=MOVIES) as tmp:
+        work = Path(tmp)
+        with (work / "input").open("wb") as dest:
+            for index, part in enumerate(parts):
+                if part.stem != f"{index:08d}":
+                    raise ValueError("Missing recording part")
+                with part.open("rb") as src:
+                    meta = json.loads(src.readline())
+                    if index == 0:
+                        channel = re.sub(r"[^\w .-]", "", meta["channel"])[:64].strip() or "TV"
+                        stamp = time.strftime("%Y-%m-%d %H-%M-%S", time.localtime(part.stat().st_mtime))
+                        title = f"TV - {channel} - {stamp} - {folder.name}"
+                        ext = meta["ext"]
+                    for start, end, text in meta["cues"]:
+                        if cues and cues[-1][1:] == [start, text]:
+                            cues[-1][1] = end
+                        else:
+                            cues.append([start, end, text])
+                    shutil.copyfileobj(src, dest)
+        if not (MOVIES / (title+".mkv")).exists():
+            save_tv_clip(work / "input", work, channel, ext, cues, title)
+    shutil.rmtree(folder)
+
+
+def recover_recordings():
+    while True:
+        for folder in TV_DRAFTS.glob("*"):
+            if not re.fullmatch("[0-9a-f]{32}", folder.name) or folder.is_symlink():
+                continue
+            with draft_lock(folder.name):
+                try:
+                    if folder.is_dir() and time.time()-folder.stat().st_mtime > 45:
+                        finish_draft(folder)
+                except (OSError, ValueError, subprocess.SubprocessError) as error:
+                    if folder.is_dir():
+                        os.utime(folder)
+                    print("TV recording recovery:", error, flush=True)
+        time.sleep(15)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -308,6 +482,198 @@ class Handler(BaseHTTPRequestHandler):
         if origin and origin not in {"null", f"http://localhost:{PORT}", f"http://127.0.0.1:{PORT}"}:
             return self.send_error(403)
         path = unquote(urlsplit(self.path).path)
+        thumbnail = re.fullmatch(r"/api/(movies|movie-trash)/([0-9a-f]{32})/thumbnail", path)
+        if thumbnail and self.command in {"GET", "HEAD"}:
+            with lock:
+                key = thumbnail[2]
+                if thumbnail[1] == "movies":
+                    file = sources.get(key)
+                else:
+                    file = next((f for f, end in trash_items() if f.parent.name == key and end > time.time()), None)
+            if not file:
+                return self.send_error(404)
+            try:
+                image = movie_thumbnail(file, key)
+            except (OSError, ValueError, subprocess.TimeoutExpired):
+                return self.send_error(422)
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(image)))
+            self.send_header("Cache-Control", "private, no-cache")
+            self.end_headers()
+            if body:
+                self.wfile.write(image)
+            return
+        trash_action = re.fullmatch(r"/api/movie-trash/([0-9a-f]{32})/(restore|purge)", path)
+        rename = re.fullmatch(r"/api/movies/([0-9a-f]{32})/title", path)
+        if trash_action or rename:
+            if self.command != "POST" or origin != "http://" + self.headers["Host"]:
+                return self.send_error(403)
+            try:
+                if rename:
+                    size = int(self.headers.get("Content-Length", 0))
+                    if not 0 < size <= 4096:
+                        return self.send_error(400)
+                    title = self.rfile.read(size).decode().strip()
+                    if not title or len(title) > 200 or not title.isprintable():
+                        return self.send_error(400)
+                with lock:
+                    if rename:
+                        key = rename[1]
+                        if key not in catalog:
+                            return self.send_error(404)
+                        target = CACHE / key / "title.txt"
+                        target.parent.mkdir(exist_ok=True)
+                        temp = target.with_suffix(".tmp")
+                        temp.write_text(title, encoding="utf-8")
+                        temp.replace(target)
+                        catalog[key]["name"] = title
+                    else:
+                        item = next(((f, end) for f, end in trash_items() if f.parent.name == trash_action[1]), None)
+                        if not item:
+                            return self.send_error(404)
+                        file, expires = item
+                        if trash_action[2] == "purge" or expires <= time.time():
+                            purge_video(file)
+                            if trash_action[2] == "restore":
+                                return self.send_error(410)
+                        else:
+                            dest = MOVIES / file.name
+                            if os.path.lexists(dest):
+                                return self.send_error(409)
+                            file.rename(dest)
+                            file.parent.rmdir()
+            except ValueError:
+                return self.send_error(400)
+            except OSError:
+                return self.send_error(503)
+            self.send_response(204)
+            self.end_headers()
+            return
+        removal = re.fullmatch(r"/api/movies/([0-9a-f]{32})/remove", path)
+        if removal:
+            if self.command != "POST" or origin != "http://" + self.headers["Host"]:
+                return self.send_error(403)
+            key = removal[1]
+            try:
+                with lock:
+                    source = sources.get(key)
+                    if not source or source.is_symlink() or not source.is_file():
+                        return self.send_error(404)
+                    stat = source.stat()
+                    actual = hashlib.sha256(f"{source.name}:{stat.st_size}:{stat.st_mtime_ns}".encode()).hexdigest()[:32]
+                    if actual != key:
+                        return self.send_error(409)
+                    folder = MOVIES / ".trash" / uuid.uuid4().hex
+                    folder.mkdir(parents=True)
+                    source.rename(folder / source.name)
+                    catalog.pop(key, None)
+                    sources.pop(key, None)
+                    plans.pop(key, None)
+                    external.pop(key, None)
+            except OSError:
+                return self.send_error(409)
+            self.send_response(204)
+            self.end_headers()
+            return
+        if path == "/api/tv-transcript":
+            if self.command != "POST" or origin != "http://" + self.headers["Host"]:
+                return self.send_error(403)
+            if self.headers.get("Content-Length") != "96000":
+                return self.send_error(400)
+            try:
+                pcm = self.rfile.read(96000)
+                with movie_words.workers:
+                    rec = movie_words.recognizer()
+                    rec.AcceptWaveform(pcm)
+                    text = json.loads(rec.FinalResult()).get("text", "")
+                data = json.dumps({"text": text}).encode()
+            except (ImportError, OSError, RuntimeError, ValueError):
+                return self.send_error(503)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        draft = re.fullmatch(r"/api/tv-recordings/([0-9a-f]{32})/(finish|[0-9]{1,8})", path)
+        if draft:
+            if self.command != "POST" or origin != "http://"+self.headers["Host"]:
+                return self.send_error(403)
+            key, action = draft.groups()
+            folder = TV_DRAFTS / key
+            try:
+                with draft_lock(key):
+                    if action == "finish":
+                        if not folder.is_dir():
+                            return self.send_error(404)
+                        finish_draft(folder)
+                    else:
+                        size = int(self.headers.get("Content-Length", "0"))
+                        meta_size = int(self.headers.get("X-TV-Metadata", "0"))
+                        if not 0 < meta_size < size <= 128*1024**2 or meta_size > 1024**2:
+                            return self.send_error(413)
+                        meta = json.loads(self.rfile.read(meta_size))
+                        if meta["ext"] not in {"webm","mp4"} or not isinstance(meta["channel"],str) or not isinstance(meta["cues"],list):
+                            return self.send_error(400)
+                        index = int(action)
+                        if index and not (folder / f"{index-1:08d}.part").exists():
+                            return self.send_error(409)
+                        folder.mkdir(parents=True,exist_ok=True)
+                        with (folder / "incoming").open("wb") as dest:
+                            dest.write(json.dumps(meta).encode()+b"\n")
+                            remaining = size-meta_size
+                            while remaining:
+                                block = self.rfile.read(min(remaining,1024**2))
+                                if not block:
+                                    raise ValueError("Incomplete recording part")
+                                dest.write(block)
+                                remaining -= len(block)
+                            dest.flush()
+                            os.fsync(dest.fileno())
+                        (folder / "incoming").replace(folder / f"{index:08d}.part")
+                        fd = os.open(folder, os.O_RDONLY)
+                        try:
+                            os.fsync(fd)
+                        finally:
+                            os.close(fd)
+            except (ValueError, KeyError, TypeError, subprocess.SubprocessError):
+                return self.send_error(400)
+            except OSError:
+                return self.send_error(503)
+            self.send_response(204)
+            self.end_headers()
+            return
+        if path == "/api/tv-recordings":
+            if self.command!="POST" or origin!="http://"+self.headers["Host"]:
+                return self.send_error(403)
+            if self.headers.get_content_type()!="application/octet-stream":
+                return self.send_error(415)
+            try:
+                size=int(self.headers.get("Content-Length","0"))
+                meta=int(self.headers.get("X-TV-Metadata","0"))
+                if not 0<meta<size<=2*1024**3 or meta>8*1024**2:
+                    return self.send_error(413)
+                info=json.loads(self.rfile.read(meta))
+                if info["ext"] not in ("webm","mp4") or not isinstance(info["channel"],str) or not isinstance(info["cues"],list):
+                    raise ValueError()
+                with tempfile.TemporaryDirectory(dir=MOVIES) as tmp:
+                    folder=Path(tmp); src=folder/"input"
+                    remaining=size-meta
+                    with src.open("wb") as dest:
+                        while remaining:
+                            block=self.rfile.read(min(1024**2,remaining))
+                            if not block:raise ValueError("Incomplete recording")
+                            dest.write(block);remaining-=len(block)
+                    title=save_tv_clip(src,folder,info["channel"],info["ext"],info["cues"])
+            except (ValueError,KeyError,TypeError,subprocess.SubprocessError):
+                return self.send_error(400)
+            except OSError:
+                return self.send_error(503)
+            data=json.dumps({"name":title}).encode()
+            self.send_response(201);self.send_header("Content-Type","application/json")
+            self.send_header("Content-Length",str(len(data)));self.end_headers();self.wfile.write(data)
+            return
         if path == '/api/project-backup':
             if self.command == 'HEAD':
                 self.send_response(200)
@@ -353,9 +719,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(202)
             self.end_headers()
             return
-        if path == "/api/movies":
+        if path in {"/api/movies", "/api/movie-trash"}:
             with lock:
-                data = json.dumps(sorted(catalog.values(), key=lambda m: m["name"].casefold())).encode()
+                if path == "/api/movie-trash":
+                    items = [{"id": f.parent.name, "name": movie_title(f, movie_key(f)), "expires": end}
+                             for f, end in trash_items() if end > time.time()]
+                    items.sort(key=lambda item: item["expires"], reverse=True)
+                else:
+                    items = sorted(catalog.values(), key=lambda m: m["name"].casefold())
+                data = json.dumps(items).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Cache-Control", "no-store")
@@ -557,7 +929,9 @@ def run_server(open_browser=False):
         MOVIES.mkdir(exist_ok=True)
         CACHE.mkdir(exist_ok=True)
         platform_profile.load_profile()
+        threading.Thread(target=platform_profile.obsidian_lessons.worker, args=(platform_profile.connect,), daemon=True).start()
         threading.Thread(target=watch, daemon=True).start()
+        threading.Thread(target=recover_recordings, daemon=True).start()
         print(f"Deutsch B1: {url}", flush=True)
         if open_browser:
             threading.Thread(target=open_platform, args=(url,), daemon=True).start()

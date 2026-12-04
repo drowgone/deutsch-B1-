@@ -1228,6 +1228,7 @@
 
     function getDefaultState() {
       return {
+        guideSeen: false,
         activeTab: "dashboard",
         selectedLessonId: 12,
         completedLessons: [],
@@ -1236,6 +1237,7 @@
         favoriteWords: [],
         customLessons: [],
         customWords: [],
+        wordAnnotations: {},
         customReadingTexts: [],
         customGoetheTasks: [],
         readingAnswers: {},
@@ -1264,6 +1266,7 @@
     let completedLessonSet = new Set();
 
     function rebuildFastSets() {
+      if (typeof wordGloss !== "undefined") wordGloss.reset();
       masteredSet = new Set(state.masteredWords);
       favoriteSet = new Set(state.favoriteWords);
       completedLessonSet = new Set(state.completedLessons);
@@ -1565,7 +1568,10 @@
           lessonWords.push({ ...ws[j], lessonId: l.id, level: l.level });
         }
       }
-      return [...(state.customWords || []), ...lessonWords];
+      return [...(state.customWords || []), ...lessonWords].map(word => {
+        const notes = state.wordAnnotations?.[word.id];
+        return notes ? {...word, uz:notes.uz || word.uz, textForms:notes.textForms} : word;
+      });
     }
 
     function getTotalExercises() {
@@ -1639,11 +1645,11 @@
     function validateBackupState(raw) {
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
       const def = getDefaultState();
-      const safe = { ...def };
+      const safe = { ...def, guideSeen: raw.guideSeen === true };
       if (!Object.keys(def).some(key => Object.hasOwn(raw,key))) return null;
       if (['dashboard','lessons','vocab','practice','grammar','goethe','movie','roadmap'].includes(raw.activeTab)) safe.activeTab = raw.activeTab;
       const arrayKeys = ["completedLessons", "masteredWords", "favoriteWords", "customLessons", "customWords", "customReadingTexts", "customGoetheTasks"];
-      const objKeys = ["solvedExercises", "readingAnswers", "listeningAnswers", "writingDrafts", "srsMap", "activityLog", "studyStats", "lessonGrades", "cardReviews", "timerRuns"];
+      const objKeys = ["wordAnnotations", "solvedExercises", "readingAnswers", "listeningAnswers", "writingDrafts", "srsMap", "activityLog", "studyStats", "lessonGrades", "cardReviews", "timerRuns"];
       for (const k of arrayKeys) {
         if (raw[k] !== undefined) {
           if (!Array.isArray(raw[k])) return null;
@@ -1874,19 +1880,24 @@
     }
 
     let progressChartInstance = null;
-    function studyWeekDates() {
-      return Array.from({length:7},(_,index)=>addDaysStr(getLocalTodayStr(),index-6));
+    function syncPomodoroSeries(chart,values){
+      chart.data.datasets[0].data=values.map(v=>v.pomodoro.ms/60000);
+      chart.data.datasets[1].data=values.map(v=>v.pomodoro.cycles);
     }
-
-    function refreshStudyChart() {
-      if (!progressChartInstance || state.activeTab !== "dashboard") return;
-      const dates = studyWeekDates();
-      const values = dates.map(studyStats.totals);
-      progressChartInstance.data.labels = dates.map(date=>date.slice(8) + "." + date.slice(5,7));
+    function refreshStudyChart(animate=false) {
+      if (state.activeTab !== "dashboard") return;
+      const values = studyStats.comparison();
+      studyStats.refreshTrend(values,animate);
+      if (!progressChartInstance) return;
+      progressChartInstance.data.periods = values;
+      progressChartInstance.data.labels = values.map(bucket=>bucket.label);
+      if(ui.studyChartMode==="pomodoro")syncPomodoroSeries(progressChartInstance,values);
+      else {
       progressChartInstance.data.datasets[0].data = values.map(day=>day.correct);
       progressChartInstance.data.datasets[1].data = values.map(day=>day.wrong);
       progressChartInstance.data.datasets[2].data = values.map(day=>day.ms / 60000);
-      progressChartInstance.update("none");
+      }
+      progressChartInstance.update(animate && !motionPreference.matches ? "default" : "none");
     }
 
     function renderDashboardChart() {
@@ -1896,7 +1907,7 @@
         progressChartInstance.destroy();
         progressChartInstance = null;
       }
-      const dates = studyWeekDates();
+      const values = studyStats.comparison();
       const isDark = document.documentElement.classList.contains("dark");
       const tickColor = isDark ? "#94a3b8" : "#64748b";
       const gridColor = isDark ? "rgba(148,163,184,0.12)" : "rgba(148,163,184,0.2)";
@@ -1904,13 +1915,19 @@
       progressChartInstance = new Chart(canvas.getContext("2d"), {
         type: "bar",
         data: {
-          labels: dates.map(date => date.slice(8) + "." + date.slice(5,7)),
+          periods: values,
+          labels: values.map(bucket=>bucket.label),
           datasets: [
-            {label:"To‘g‘ri", data:dates.map(date=>studyStats.totals(date).correct), backgroundColor:"#10b981", borderRadius:5},
-            {label:"Xato", data:dates.map(date=>studyStats.totals(date).wrong), backgroundColor:"#fb7185", borderRadius:5},
-            {type:"line", label:"Faol vaqt (daq.)", yAxisID:"time", data:dates.map(date=>studyStats.totals(date).ms / 60000),
-              borderColor:isDark ? "#93c5fd" : "#2563eb", backgroundColor:isDark ? "#93c5fd" : "#2563eb", tension:.25}
-          ]
+            {label:"To‘g‘ri", data:values.map(bucket=>bucket.correct), backgroundColor:"#10b981", borderRadius:5},
+            {label:"Xato", data:values.map(bucket=>bucket.wrong), backgroundColor:"#fb7185", borderRadius:5},
+            {type:"line", label:"Faol vaqt (daq.)", yAxisID:"time", data:values.map(bucket=>bucket.ms / 60000),
+              borderColor:isDark ? "#93c5fd" : "#2563eb", backgroundColor:isDark ? "#93c5fd" : "#2563eb", tension:.25},
+            {type:"bar",label:"Pomodoro vaqti (daq.)",yAxisID:"time",data:values.map(v=>v.pomodoro.ms/60000),
+              backgroundColor:isDark?"#ff7557":"#c74023",borderRadius:5},
+            {type:"line",label:"Pomodoro sikllari",yAxisID:"y",data:values.map(v=>v.pomodoro.cycles),
+              borderColor:isDark?"#b4d68c":"#406a20",backgroundColor:isDark?"#b4d68c":"#406a20",
+              pointStyle:"rectRot",pointRadius:4,borderDash:[6,3],order:-1,tension:0}
+          ].slice(...(ui.studyChartMode==="pomodoro"?[3]:[0,3]))
         },
         options: {
           animation: motionPreference.matches ? false : { duration: 420, easing: "easeOutQuart" },
@@ -1918,14 +1935,14 @@
           maintainAspectRatio: false,
           interaction: {mode:"index",intersect:false},
           onClick: (_event,points) => {
-            const date = studyWeekDates()[points[0]?.index];
-            if (date) {
+            const date = progressChartInstance.data.periods[points[0]?.index]?.date;
+            if (date && date <= getLocalTodayStr()) {
               studyStats.select("study-day",{date});
               document.getElementById("study-report").scrollIntoView({block:"start",behavior:motionPreference.matches ? "instant" : "smooth"});
             }
           },
           plugins: {
-            tooltip:{callbacks:{label: context => context.dataset.yAxisID === "time" ? `Faol vaqt ${context.raw.toFixed(1)} daq.` : `${context.dataset.label} ${context.raw}`}},
+            tooltip:{callbacks:{title: points=>points[0]?.chart.data.periods[points[0].dataIndex]?.title || "",label: context => context.dataset.yAxisID === "time" ? `${context.dataset.label}: ${context.raw.toFixed(1)}` : `${context.dataset.label} ${context.raw}`}},
             legend: {
               position: "bottom",
               labels: { color: tickColor, boxWidth: 12, font: { size: 11, weight: "600" } }
@@ -1939,6 +1956,7 @@
           }
         }
       });
+
     }
 
     function hasPracticeArticle(word) {
@@ -1967,14 +1985,16 @@
       // Dashboard / Practice / Timer
       wotdIndex: 0,
       studyCalendarDay: "",
-      studyCalendarScope: "day",
+      studyCalendarScope: "week",
+      studyChartMode: "activity",
       practiceMode: "flashcards",
       practiceFiltersOpen: false,
       fcFilter: "all",
       fcLevel: "all",
       fcDifficulty: "all",
       fcOrder: "random",
-      practiceOrderVersion: 1,
+      fcRoundOrder: "random", spellRoundMode: "", quizRoundDirection: "",
+      practiceOrderVersion: 1, multiPracticeVersion: 1,
       fcDirection: "de-uz",
       fcIndex: 0,
       fcFlipped: false,
@@ -2116,6 +2136,11 @@
           for (const key of ["artCurrent","artFeedback","quizCurrent","quizFeedback","spellCurrent","spellFeedback"]) ui[key] = null;
           ui.matchPairs = [];
         }
+        if (!snapshot.fcRoundOrder) ui.fcRoundOrder = sampled(ui.fcOrder);
+        if (snapshot.practiceMode === "srs" && !snapshot.multiPracticeVersion) {
+          ui.fcLevel = ui.gameLevel; ui.fcDifficulty = ui.gameDifficulty; ui.fcFilter = "all";
+        }
+        if (!snapshot.multiPracticeVersion) ui.quizCurrent = null;
         if (!snapshot.quizDirection && snapshot.quizReverse) ui.quizDirection = "uz-de";
         const words = new Map(getAllWords().map(w=>[w.id,w]));
         ui.fcDeck = Array.isArray(snapshot.fcDeck) ? snapshot.fcDeck.map(id=>words.get(id)).filter(Boolean) : [];
@@ -3071,6 +3096,8 @@
         const parsed = JSON.parse(candidate);
         const list = Array.isArray(parsed) ? parsed : [parsed];
         const nextId = Number(getAllLessons().at(-1).id) + 1;
+        if (list.some(item => item && typeof item === "object" && "de" in item && !("words" in item)))
+          throw new Error("Bu so‘zlar ro‘yxati. «Ommaviy so‘zlar» bo‘limidan yuklang.");
         if (!list.length || list.some(lesson => !lesson || typeof lesson !== "object" || Array.isArray(lesson)))
           throw new Error("JSON ichida dars obyekti bo‘lishi kerak.");
         return list.map((lesson,index) => normalizeLessonObj(lesson,nextId + index));
@@ -3246,19 +3273,24 @@
       };
     }
 
-    function normalizeLessonWord(word, id, index) {
+    function normalizeImportedWord(word, fallbackId) {
       let de = lessonText(word?.de);
       if (!de) return null;
-      let art = ["der","die","das","verb","other"].includes(word.art) ? word.art : "other";
+      let art = lessonText(word.art) || "other";
+      if (!Object.hasOwn(wordTypeNames,art)) throw new Error(`«${de}» uchun noma’lum turkum: ${art}.`);
       // Capitalization distinguishes noun phrases (das Büro) from fixed expressions (das tut mir leid).
       const noun = de.match(/^(der|die|das)\s+(.+)$/iu);
       if (noun && /^\p{Lu}/u.test(noun[2]) && ["der","die","das","other"].includes(art)) {
         art = noun[1].toLowerCase();
         de = noun[2];
       }
-      const plural = lessonText(word.plural);
+      const forms = Object.fromEntries(Object.entries(word.forms || {}).filter(([key,value]) =>
+        Object.hasOwn(wordFormLabels,key) && typeof value === 'string' && value.trim()).map(([key,value])=>[key,value.trim()]));
+      const textForms = (Array.isArray(word.textForms) ? word.textForms : []).filter(f=>lessonText(f?.de))
+        .map(f=>({de:lessonText(f.de),uz:lessonText(f.uz)}));
+      const plural = lessonText(word.plural) || (art==="verb" ? forms.perfect : forms.plural) || "";
       return {
-        id:lessonItemId(word.id,`w${id}_${index + 1}_${Date.now()}`),
+        id:lessonItemId(word.id,fallbackId), forms, textForms,
         art, de, plural:/^[-–—]+$/.test(plural) ? "" : plural,
         pron:lessonText(word.pron) || de.toLowerCase(),
         uz:lessonText(word.uz),
@@ -3285,7 +3317,7 @@
         memoryTip:lessonText(obj.memoryTip),
         examples:Array.isArray(obj.examples) ? obj.examples : [],
         exercises:(Array.isArray(obj.exercises) ? obj.exercises : []).map((item,i) => normalizeLessonExercise(item,id,i)).filter(Boolean),
-        words:(Array.isArray(obj.words) ? obj.words : []).map((word,i) => normalizeLessonWord(word,id,i)).filter(Boolean),
+        words:(Array.isArray(obj.words) ? obj.words : []).map((word,i) => normalizeImportedWord(word,`w${id}_${i + 1}_${Date.now()}`)).filter(Boolean),
         readingText:normalizeLessonReading(obj.readingText,id,level,title),
         goetheTasks:normalizeLessonGoethe(obj.goetheTasks,id,level),
         video
@@ -3303,6 +3335,29 @@
         .replace(/"/g, "&quot;");
     }
 
+    const wordTypeSelect = document.getElementById('cw-article');
+    const wordTypeNames = Object.fromEntries([...wordTypeSelect.options].map(o => [o.value,o.text]));
+    const nounFields = ['plural','genitive'];
+    const comparisonFields = ['comparative','superlative'];
+    const fieldsByType = {
+      der:nounFields, die:nounFields, das:nounFields, verb:['present','past','perfect'],
+      adjective:comparisonFields, adverb:comparisonFields, pronoun:['accusative','dative','genitive'],
+      preposition:['governs','example'], conjunction:['example'], numeral:['ordinal'],
+      particle:['example'], interjection:['example'], phrase:['example'], other:['example']
+    };
+    const wordFormLabels = {
+      plural:['Ko‘plik','die Bahnhöfe'], genitive:['Genitiv','des Bahnhofs'],
+      comparative:['Qiyosiy daraja','schneller'], superlative:['Orttirma daraja','am schnellsten'],
+      present:['Präsens (er/sie/es)','fährt'], past:['Präteritum','fuhr'], perfect:['Perfekt','ist gefahren'],
+      accusative:['Akkusativ','mich'], dative:['Dativ','mir'], governs:['Boshqaradigan kelishik','Dativ / Akkusativ'],
+      ordinal:['Tartib son','der dritte'], example:['Misol gap','']
+    };
+    function extraWordForms(word) {
+      const grammar = (Object.hasOwn(fieldsByType,word.art) ? fieldsByType[word.art] : []).filter(k => typeof word.forms?.[k] === 'string' && word.forms[k])
+        .map(k => wordFormLabels[k][0] + ' · ' + word.forms[k]).join(' · ');
+      const variants = (Array.isArray(word.textForms) ? word.textForms : []).map(f => f.de + (f.uz ? ' — '+f.uz : ''));
+      return [grammar, variants.length ? 'Matnda · '+variants.join(', ') : ''].filter(Boolean).join(' · ');
+    }
     function articleBadge(art) {
       const map = {
         der: "bg-blue-100 text-blue-800 border-blue-200",
@@ -3311,7 +3366,7 @@
         verb: "bg-amber-100 text-amber-800 border-amber-200",
         other: "bg-slate-100 text-slate-700 border-slate-200"
       };
-      const label = art === "verb" ? "Fe'l" : art === "other" ? "Ibora" : art;
+      const label = art === "verb" ? "Fe'l" : ["der","die","das"].includes(art) ? art : wordTypeNames[art] || art;
       return `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold border ${map[art] || map.other}">${esc(label)}</span>`;
     }
 
@@ -3591,6 +3646,7 @@
           <div class="db-layout-tools"><button type="button" data-layout-toggle aria-pressed="false">Joylashuvni sozlash</button><button type="button" data-layout-save hidden>Joylashuvni saqlash</button><button type="button" data-layout-restore hidden>Saqlanganini qaytarish</button><button type="button" data-layout-reset hidden>Asl holatga qaytarish</button></div>
           ${renderFocusTimer("dashboard")}
       ${studyStats.render()}
+          ${studyStats.chartCard()}
 
           <!-- Main Desktop 3-Column Grid -->
           <div data-layout-columns class="gap-6">
@@ -3620,14 +3676,7 @@
               </div>
 
               <div data-layout-card="chart" class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-5">
-                <div>
-                  <h2 class="text-lg font-bold text-slate-900">Oxirgi 7 kun</h2>
-                  <p class="text-xs text-slate-500">Kunni bosib natijasini oching.</p>
-                </div>
-                <div class="relative h-56 w-full"><canvas id="progress-activity-chart" aria-label="Oxirgi 7 kunning faol vaqti va javoblari" role="img"></canvas></div>
-
-                <!-- Interactive Graded Lessons Mastery Strip (in Daily Streaks) -->
-                <div class="pt-3 border-t border-slate-100 space-y-2.5">
+                <div class="space-y-2.5">
                   ${(() => {
                     const allL = getAllLessons();
                     const grades = state.lessonGrades || {};
@@ -3642,7 +3691,7 @@
                         <span class="text-xs font-bold ${avgPct >= 75 ? 'text-emerald-700' : 'text-amber-700'}">O'rtacha o'zlashtirish: ${avgPct}%</span>
                       </div>
                       <div class="flex flex-wrap gap-1.5">
-                        ${allL.slice(0, 24).map(l => {
+                        ${allL.map(l => {
                           const g = grades[l.id];
                           const meta = g ? computeGradeMeta(g.pct) : null;
                           return `
@@ -4300,6 +4349,7 @@
                         ${cardDifficulties[w.difficulty] ? `<span class="text-xs text-slate-600">${esc(cardDifficulties[w.difficulty])}</span>` : ""}
                       </div>
                       <div class="text-xs text-slate-500 mt-0.5">[${esc(w.pron)}] · <span class="text-slate-800 font-medium">${esc(w.uz)}</span></div>
+                      ${extraWordForms(w) ? `<p class="mt-1 text-xs text-slate-600">${esc(extraWordForms(w))}</p>` : ""}
                       ${w.meaningDe ? `<p lang="de" class="mt-1.5 text-xs text-slate-700">${esc(w.meaningDe)}</p>` : ""}
                     </div>
                     <button type="button" data-speak="${esc(fullGermanWord(w))}" class="p-2 rounded-lg text-slate-500 hover:text-amber-700 hover:bg-amber-50 transition shrink-0" title="Tinglash">
@@ -4358,7 +4408,7 @@
         if (ui.vocabStatus === "learning" && isMastered) return false;
         if (ui.vocabStatus === "favorite" && !isFav) return false;
         if (q) {
-          const hay = `${w.art} ${w.de} ${w.plural || ''} ${w.pron || ''} ${w.uz}`.toLowerCase();
+          const hay = `${w.art} ${w.de} ${w.plural || ''} ${extraWordForms(w)} ${w.pron || ''} ${w.uz}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -4423,11 +4473,7 @@
 
               <select id="vocab-type-select" class="rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-slate-900 focus:outline-none">
                 <option value="all" ${ui.vocabType === 'all' ? 'selected' : ''}>Barcha artikl / turlar</option>
-                <option value="der" ${ui.vocabType === 'der' ? 'selected' : ''}>der (erkak)</option>
-                <option value="die" ${ui.vocabType === 'die' ? 'selected' : ''}>die (ayol)</option>
-                <option value="das" ${ui.vocabType === 'das' ? 'selected' : ''}>das (o'rta)</option>
-                <option value="verb" ${ui.vocabType === 'verb' ? 'selected' : ''}>Fe'llar</option>
-                <option value="other" ${ui.vocabType === 'other' ? 'selected' : ''}>Sifat / Ibora</option>
+                ${[...wordTypeSelect.options].map(o => `<option value="${esc(o.value)}" ${ui.vocabType===o.value?'selected':''}>${esc(o.text)}</option>`).join('')}
               </select>
 
               <select id="vocab-status-select" class="rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-slate-900 focus:outline-none">
@@ -4477,6 +4523,7 @@
 
                       <div class="text-lg font-extrabold text-slate-900 leading-snug">${esc(fullGermanWord(w))}</div>
                       ${w.plural ? `<div class="text-xs text-slate-500 mt-0.5">${esc(w.plural)}</div>` : ''}
+                      ${extraWordForms(w) ? `<div class="text-xs text-slate-600 mt-1">${esc(extraWordForms(w))}</div>` : ''}
                       <div class="text-xs font-mono text-slate-500 mt-1.5">[${esc(w.pron)}]</div>
                     </div>
 
@@ -4728,19 +4775,25 @@
       if (favoriteSet.has(word.id) || /^B[12]|^C[12]/i.test(word.level)) return "qiyin";
       return /^A1\.1$/.test(word.level) ? "oson" : "o'rta";
     }
-    function matchesCardFilter(word) {
-        const level = String(word.level || "Shaxsiy").toUpperCase();
-        if (ui.fcLevel !== "all" && level !== ui.fcLevel && !level.startsWith(ui.fcLevel + ".")) return false;
-        if (ui.fcDifficulty !== "all" && ui.fcDifficulty !== wordDifficulty(word)) return false;
-        if (ui.fcFilter === "due") return (state.srsMap?.[word.id]?.nextDate || todayStr) <= todayStr;
-        if (ui.fcFilter === "unlearned") return !masteredSet.has(word.id);
-        if (ui.fcFilter === "favorite") return favoriteSet.has(word.id);
-        return ui.fcFilter === "all" || String(word.lessonId) === ui.fcFilter;
+    // Single values from older profiles are also valid selections.
+    function choices(value) { return String(value).split("|"); }
+    function sampled(value) {
+      const list = choices(value);
+      return list.length === 1 ? list[0] : list[Math.floor(Math.random()*list.length)];
     }
-    function buildFlashcardDeck(words = getAllWords()) {
+    function levelFits(value, level) {
+      const code = String(level || "Shaxsiy").toUpperCase();
+      return value === "all" || choices(value).some(v => code === v || code.startsWith(v + "."));
+    }
+    function matchesCardFilter(word) {
+      if (!levelFits(ui.fcLevel,word.level) || ui.fcDifficulty !== "all" && !choices(ui.fcDifficulty).includes(wordDifficulty(word))) return false;
+      return choices(ui.fcFilter).some(v => v === "all" || (v === "due" ? (state.srsMap?.[word.id]?.nextDate || todayStr) <= todayStr
+        : v === "unlearned" ? !masteredSet.has(word.id) : v === "favorite" ? favoriteSet.has(word.id) : String(word.lessonId) === v));
+    }
+    function buildFlashcardDeck(words = getAllWords(), order = sampled(ui.fcOrder)) {
       const pool = words.filter(matchesCardFilter);
-      if (ui.fcOrder === "random") return shufflePractice(pool);
-      if (ui.fcOrder === "mixed") {
+      if (order === "random") return shufflePractice(pool);
+      if (order === "mixed") {
         const buckets = new Map(), mixed = [];
         for (const word of pool) {
           const key = String(word.level || "Shaxsiy") + ":" + wordDifficulty(word);
@@ -4755,7 +4808,8 @@
       return pool;
     }
     function resetFlashcards() {
-      ui.fcDeck = buildFlashcardDeck();
+      ui.fcRoundOrder = sampled(ui.fcOrder);
+      ui.fcDeck = buildFlashcardDeck(getAllWords(),ui.fcRoundOrder);
       ui.fcIndex = 0;
       ui.fcFlipped = false;
     }
@@ -4765,7 +4819,7 @@
       if (ui.fcDeck.length > 1 && ui.fcDeck[0].id === last.id) ui.fcDeck.push(ui.fcDeck.shift());
     }
     function moveFlashcard(step) {
-      if (step > 0 && ui.fcIndex + step >= ui.fcDeck.length && ui.fcOrder === "random") wrapFlashcards();
+      if (step > 0 && ui.fcIndex + step >= ui.fcDeck.length && ui.fcRoundOrder === "random") wrapFlashcards();
       ui.fcFlipped = false;
       ui.fcIndex = (ui.fcIndex + step + ui.fcDeck.length) % Math.max(1,ui.fcDeck.length);
       renderPracticeUpdate(step > 0 ? "fc-next" : "fc-prev");
@@ -4783,10 +4837,8 @@
       if (rating === "oson" && !masteredSet.has(card.id)) state.masteredWords.push(card.id);
       recordDailyActivity("word",1);
       studyStats.record("flashcards");
-      const keep = (ui.fcFilter !== "due" || rating === "qiyin")
-        && (ui.fcFilter !== "unlearned" || !masteredSet.has(card.id))
-        && (ui.fcDifficulty === "all" || ui.fcDifficulty === wordDifficulty(card));
-      if (!keep || rating === "qiyin" && ui.fcOrder !== "random") {
+      const keep = matchesCardFilter(card);
+      if (!keep || rating === "qiyin" && ui.fcRoundOrder !== "random") {
         ui.fcDeck.splice(ui.fcIndex,1);
         if (keep) {
           const after = Math.min(ui.fcIndex + 3,ui.fcDeck.length);
@@ -4794,25 +4846,25 @@
         }
       } else {
         ui.fcIndex++;
-        if (ui.fcOrder === "random" && ui.fcIndex >= ui.fcDeck.length) wrapFlashcards();
+        if (ui.fcRoundOrder === "random" && ui.fcIndex >= ui.fcDeck.length) wrapFlashcards();
       }
       ui.fcIndex %= Math.max(1,ui.fcDeck.length);
       ui.fcFlipped = false;
       requestInterfaceCue(rating === "qiyin" ? "retry" : "learned");
-      showToast(rating === "qiyin" && keep && ui.fcOrder !== "random" ? "So‘z navbatda yana chiqadi." : `Keyingi takrorlash ${interval} kundan keyin.`);
+      showToast(rating === "qiyin" && keep && ui.fcRoundOrder !== "random" ? "So‘z navbatda yana chiqadi." : `Keyingi takrorlash ${interval} kundan keyin.`);
       renderPracticeUpdate("fc-rate");
     }
     function renderCardSelect(id, label, options) {
-      const key = cardFilters[id];
-      return `<label class="card-filter">${label}<select id="${id}">${options.map(([value,text]) =>
-        `<option value="${esc(value)}" ${ui[key] === value ? "selected" : ""}>${esc(text)}</option>`
-      ).join("")}</select></label>`;
+      return multiFilter(id,label,ui[cardFilters[id]],options);
     }
-
+    function multiFilter(id,label,value,entries) {
+      const selected = new Set(choices(value));
+      const summary = entries.filter(([v])=>selected.has(v)).map(([,name])=>name).join(", ");
+      return `<details id="${id}" class="card-filter practice-multi"><summary><span>${esc(label)}</span><strong>${esc(summary)}</strong></summary>
+        <div role="group" aria-label="${esc(label)}">${entries.map(([v,name]) => `<label><input type="checkbox" data-filter-group="${id}" value="${esc(v)}" ${selected.has(v)?"checked":""}>${esc(name)}</label>`).join("")}</div></details>`;
+    }
     function matchesGameFilter(level, difficulty) {
-      const code = String(level || "Shaxsiy").toUpperCase();
-      return (ui.gameLevel === "all" || code === ui.gameLevel || code.startsWith(ui.gameLevel + "."))
-        && (ui.gameDifficulty === "all" || difficulty === ui.gameDifficulty);
+      return levelFits(ui.gameLevel,level) && (ui.gameDifficulty === "all" || choices(ui.gameDifficulty).includes(difficulty));
     }
     function gameWords(words = getAllWords()) {
       return words.filter(word => typeof word.de === "string" && word.de.trim() && typeof word.uz === "string" && word.uz.trim()
@@ -4869,9 +4921,7 @@
       return `<div class="practice-panel text-center"><p>${esc(text)}</p><button type="button" data-action="game-reset-filters" class="practice-plain mt-3">Filtrlarni tozalash</button></div>`;
     }
     function gameSelect(id, label, value, entries) {
-      return `<label class="card-filter">${label}<select id="${id}">${entries.map(([key,title]) =>
-        `<option value="${esc(key)}" ${key === value ? "selected" : ""}>${esc(title)}</option>`
-      ).join("")}</select></label>`;
+      return multiFilter(id,label,value,entries);
     }
     function practiceFilters(levels, extrasOnly = false) {
       const mode = ui.practiceMode;
@@ -4888,7 +4938,7 @@
     }
     function initMatchGame() {
       const german = new Set(), uzbek = new Set();
-      const pairs = drawPractice(gameWords(),null,Number(ui.matchSize),word => {
+      const pairs = drawPractice(gameWords(),null,Number(sampled(ui.matchSize)),word => {
         const de = normalizeAnswer(fullGermanWord(word)), uz = normalizeAnswer(word.uz);
         if (!de || !uz || german.has(de) || uzbek.has(uz)) return false;
         german.add(de); uzbek.add(uz);
@@ -4903,20 +4953,22 @@
       ui.matchFeedback = null;
     }
     function nextSpellWord() {
+      ui.spellRoundMode = sampled(ui.spellMode);
       ui.spellCurrent = drawPractice(gameWords(),ui.spellCurrent)[0] || null;
       ui.spellInput = "";
       ui.spellHint = false;
       ui.spellFeedback = null;
     }
     function quizPrompt(word) {
-      if (ui.quizDirection === "uz-de") return word.uz;
-      if (ui.quizDirection === "meaning") return germanNote(word)[0] || word.uz;
+      if ((ui.quizRoundDirection || ui.quizDirection) === "uz-de") return word.uz;
+      if ((ui.quizRoundDirection || ui.quizDirection) === "meaning") return germanNote(word)[0] || word.uz;
       return fullGermanWord(word);
     }
     function quizAnswer(word) {
-      return ui.quizDirection === "de-uz" ? word.uz : fullGermanWord(word);
+      return (ui.quizRoundDirection || ui.quizDirection) === "de-uz" ? word.uz : fullGermanWord(word);
     }
     function nextQuizWord() {
+      ui.quizRoundDirection = sampled(ui.quizDirection);
       const pool = gameWords().filter(word => quizPrompt(word) && quizAnswer(word));
       const target = drawPractice(pool,ui.quizCurrent)[0] || null;
       ui.quizCurrent = target;
@@ -4926,9 +4978,6 @@
       const used = new Set([normalizeAnswer(quizAnswer(target))]);
       const choices = [target];
       const distractors = shufflePractice(pool);
-      // Prefer answers from the selection; a one-word lesson still needs a distractor.
-      if (distractors.length < 4 || new Set(pool.map(w=>normalizeAnswer(quizAnswer(w)))).size < 4)
-        distractors.push(...shufflePractice(getAllWords()));
       for (const word of distractors) {
         const answer = normalizeAnswer(quizAnswer(word));
         if (used.has(answer) || normalizeAnswer(quizPrompt(word)) === normalizeAnswer(quizPrompt(target))) continue;
@@ -4980,7 +5029,7 @@
       return days === 1 ? 1 : Math.max(days,Math.round(interval * (days === 14 ? 2.2 : 1.6)));
     }
     function filteredSrs() {
-      return getDueSrsWords().filter(word => matchesGameFilter(word.level,wordDifficulty(word)));
+      return getDueSrsWords().filter(matchesCardFilter);
     }
     function renderExtraPracticeModes() {
       if (ui.practiceMode === "articles") {
@@ -5032,7 +5081,7 @@
         if (!ui.spellCurrent) nextSpellWord();
         const word = ui.spellCurrent;
         if (!word) return practiceEmpty();
-        const dictation = ui.spellMode === "dictation";
+        const dictation = (ui.spellRoundMode || ui.spellMode) === "dictation";
         return `<section class="practice-panel">
           <div class="practice-heading"><h2>${dictation ? "Eshitib yozish" : "Tarjimadan yozish"}</h2><span>Seriya ${ui.spellStreak}</span></div>
           <div class="practice-prompt">
@@ -5060,7 +5109,7 @@
         if (ui.quizOptions.length < 2) return practiceEmpty("Test uchun kamida ikkita turli javob kerak.");
         return `<section class="practice-panel">
           <div class="practice-heading"><h2>Tezkor test</h2><span>Seriya ${ui.quizStreak}</span></div>
-          <p class="practice-prompt" lang="${ui.quizDirection === "uz-de" || ui.quizDirection === "meaning" && !germanNote(question)[0] ? "uz" : "de"}"><strong>${esc(quizPrompt(question))}</strong></p>
+          <p class="practice-prompt" lang="${(ui.quizRoundDirection || ui.quizDirection) === "uz-de" || (ui.quizRoundDirection || ui.quizDirection) === "meaning" && !germanNote(question)[0] ? "uz" : "de"}"><strong>${esc(quizPrompt(question))}</strong></p>
           <div class="practice-options practice-quiz">${ui.quizOptions.map((option,index)=>`
             <button type="button" data-action="quiz-pick" data-wid="${esc(option.id)}" ${result ? "disabled" : ""}
               data-result="${result ? option.id === question.id ? 'correct' : option.id === result.picked ? 'wrong' : '' : ''}">
@@ -5074,7 +5123,7 @@
         if (!word) return `<section class="practice-panel"><div class="practice-heading"><h2>SRS takrorlash</h2></div>
           <p>Bu tanlovda bugun takrorlanadigan so‘z qolmadi.</p>
           <div class="practice-actions">
-            ${ui.gameLevel !== "all" || ui.gameDifficulty !== "all" ? practiceButton("game-reset-filters","Barcha darajalarni ko‘rish") : ""}
+            ${[ui.fcFilter,ui.fcLevel,ui.fcDifficulty].some(v=>v !== "all") ? practiceButton("game-reset-filters","Barcha darajalarni ko‘rish") : ""}
             ${practiceButton("set-practice-mode","Fleshkartalarni ochish",true,'data-mode="flashcards"')}
             ${Object.keys(state.srsMap || {}).length ? practiceButton("srs-reset-due","SRS jadvalini tiklash") : ""}
           </div>
@@ -5348,20 +5397,26 @@
       const gameLevels = ui.practiceMode === "builder"
         ? [...new Set(["A1","A2","B1",...SENTENCE_BUILDER_DATA.map(item=>item.level)])].sort()
         : levels;
-      const wordGame = !["builder","srs"].includes(ui.practiceMode);
+      const wordGame = ui.practiceMode !== "builder";
+      const count = flashcards ? ui.fcDeck.length
+        : ui.practiceMode === "srs" ? filteredSrs().length
+        : ui.practiceMode === "builder" ? builderItems().length
+        : ui.practiceMode === "articles" ? gameWords().filter(hasPracticeArticle).length
+        : gameWords().length;
+      const badge = `<span class="practice-filter-count" title="Tanlovga mos">${count} ta ${wordGame ? "so‘z" : "gap"}</span>`;
       const fields = wordGame ? `
       ${renderCardSelect("fc-filter-select","To‘plam",[["all","Barcha so‘zlar"],["due","Takrorlash vaqti kelgan"],["unlearned","Yodlanmaganlar"],["favorite","Sevimli so‘zlar"],...lessons.map(l=>[String(l.id),l.id+"-dars"])])}
       ${renderCardSelect("fc-level-select","Til darajasi",[["all","Barcha darajalar"],...levels.map(level=>[level,level==="SHAXSIY" ? "Shaxsiy" : level])])}
       ${renderCardSelect("fc-difficulty-select","Qiyinlik",[["all","Barcha qiyinliklar"],...Object.entries(cardDifficulties)])}
-      ${renderCardSelect("fc-order-select","Tartib",[["ordered","Dars bo‘yicha"],["mixed","Aralash"],["random","Tasodifiy"]])}
+      ${ui.practiceMode === "srs" ? "" : renderCardSelect("fc-order-select","Tartib",[["ordered","Dars bo‘yicha"],["mixed","Aralash"],["random","Tasodifiy"]])}
       ${flashcards ? renderCardSelect("fc-direction-select","Savol tomoni",[["de-uz","Nemischa so‘z"],["uz-de","O‘zbekcha tarjima"],["meaning","Nemischa izoh"],["mixed","Aralash til"]]) : practiceFilters(levels,true)}
-      ${flashcards && ui.fcOrder === "random" ? '<button type="button" data-action="fc-shuffle" class="card-reshuffle"><i data-lucide="shuffle"></i> Qayta aralashtirish</button>' : ""}
+      ${flashcards && ui.fcRoundOrder === "random" ? '<button type="button" data-action="fc-shuffle" class="card-reshuffle"><i data-lucide="shuffle"></i> Qayta aralashtirish</button>' : ""}
       ` : practiceFilters(gameLevels);
       return `<aside data-list-key="practice" id="practice-filter-sidebar" class="practice-sidebar" aria-label="Mashq filtrlari" data-study-scroll>
-        <h2 class="practice-filter-title"><i data-lucide="sliders-horizontal" aria-hidden="true"></i> Filtrlar</h2>
+        <h2 class="practice-filter-title"><i data-lucide="sliders-horizontal" aria-hidden="true"></i> Filtrlar ${badge}</h2>
         <button id="practice-filter-toggle" class="practice-filter-toggle" type="button" data-action="toggle-practice-filters"
           aria-expanded="${ui.practiceFiltersOpen}" aria-controls="practice-filter-fields">
-          <i data-lucide="sliders-horizontal" aria-hidden="true"></i><span>Filtrlar</span>
+          <i data-lucide="sliders-horizontal" aria-hidden="true"></i><span>Filtrlar</span>${badge}
           <i data-lucide="chevron-down" class="practice-filter-chevron" aria-hidden="true"></i>
         </button>
         <div id="practice-filter-fields" class="card-filters">${fields}</div>
@@ -5377,8 +5432,10 @@
       const levels = [...new Set(["A1","A2","B1",...cefr])].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
       const notes = card ? germanNote(card) : [];
       const meaning = notes[0] || "";
-      const reverse = ui.fcDirection === "uz-de" || (ui.fcDirection === "mixed" && ui.fcIndex % 2 !== 0);
-      const germanPrompt = ui.fcDirection === "meaning" && meaning;
+      const directions = [...new Set(choices(ui.fcDirection).flatMap(v => v === "mixed" ? ["de-uz","uz-de"] : [v]))];
+      const direction = directions[ui.fcIndex % directions.length];
+      const reverse = direction === "uz-de";
+      const germanPrompt = direction === "meaning" && meaning;
       const accuracy = ui.artTotal > 0 ? Math.round((ui.artCorrect / ui.artTotal) * 100) : 0;
 
       return `
@@ -6644,7 +6701,7 @@
       const actionEl = e.target.closest("[data-action]");
       if (!actionEl) return;
       const action = actionEl.dataset.action;
-      if (["study-day","study-month","study-today","study-scope"].includes(action)) {
+      if (["study-day","study-month","study-today","study-scope","study-chart-mode"].includes(action)) {
         studyStats.select(action,actionEl.dataset);
         return;
       }
@@ -6795,11 +6852,14 @@
         ui.vocabPage = 1;
         render();
       } else if (action === "open-add-word") {
+        if (!document.getElementById('cw-selection').disabled) document.getElementById('add-word-form').reset();
+        setWordSelection('');
+        syncWordFields();
         setModalOpen("add-word-modal", true);
         document.getElementById("cw-de").focus();
       } else if (action === "export-vocab-csv") {
         const words = getAllWords();
-        const header = ["Dars", "Daraja", "Artikl/Tur", "Nemischa", "Ko'plik/Perfekt", "Talaffuz", "O'zbekcha tarjima", "Holat"];
+        const header = ["Dars", "Daraja", "Artikl/Tur", "Nemischa", "Ko'plik/Perfekt", "Talaffuz", "O'zbekcha tarjima", "Holat", "Grammatik shakllar"];
         const rows = words.map(w => [
           w.lessonId ? `${w.lessonId}-dars` : "Shaxsiy",
           w.level || "",
@@ -6808,7 +6868,7 @@
           w.plural || "",
           w.pron || "",
           w.uz,
-          masteredSet.has(w.id) ? "Yodlangan" : "O'rganilmoqda"
+          masteredSet.has(w.id) ? "Yodlangan" : "O'rganilmoqda", extraWordForms(w)
         ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(","));
         const csv = "\uFEFF" + [header.join(","), ...rows].join("\n");
         const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -6821,7 +6881,7 @@
         showToast(`${words.length} ta so'z tarjimasi bilan CSV (Excel) formatda yuklandi!`, "success");
       } else if (action === "export-vocab-txt") {
         const words = getAllWords();
-        const lines = words.map((w, i) => `${i + 1}. ${fullGermanWord(w)}${w.plural ? ' (' + w.plural + ')' : ''} [${w.pron || ''}] — ${w.uz}`);
+        const lines = words.map((w, i) => `${i + 1}. ${fullGermanWord(w)}${w.plural ? ' (' + w.plural + ')' : ''}${extraWordForms(w) ? ' (' + extraWordForms(w) + ')' : ''} [${w.pron || ''}] — ${w.uz}`);
         const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8;" });
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
@@ -6973,7 +7033,7 @@
         scrollToPageTop();
       } else if (action === "game-reset-filters") {
         ui.gameLevel = ui.gameDifficulty = ui.gameSource = "all";
-        if (!["builder","srs"].includes(ui.practiceMode)) { ui.fcFilter = ui.fcLevel = ui.fcDifficulty = "all"; resetFlashcards(); }
+        if (ui.practiceMode !== "builder") { ui.fcFilter = ui.fcLevel = ui.fcDifficulty = "all"; resetFlashcards(); }
         reconfigurePractice();
         render();
       } else if (action === "srs-flip" || action === "srs-flip-button") {
@@ -7313,21 +7373,33 @@
       else if (e.target.id === "vocab-type-select") { ui.vocabType = e.target.value; ui.vocabPage = 1; render(); }
       else if (e.target.id === "vocab-status-select") { ui.vocabStatus = e.target.value; ui.vocabPage = 1; render(); }
       else if (e.target.id === "vocab-sort-select") { ui.vocabSort = e.target.value; ui.vocabPage = 1; render(); }
-      else if (Object.hasOwn(gameControls,e.target.id)) {
-        const key = gameControls[e.target.id];
-        ui[key] = e.target.value;
-        if (key === "matchSize") initMatchGame();
+      else if (e.target.matches("input[data-filter-group]")) {
+        const input = e.target, group = input.dataset.filterGroup;
+        const key = cardFilters[group] || gameControls[group];
+        if (!key) return;
+        const box = input.closest("details"), controls = [...box.querySelectorAll("input")];
+        const hasAll = controls.some(el=>el.value === "all");
+        let values = controls.filter(el=>el.checked && el.value !== "all").map(el=>el.value);
+        if (hasAll && (!values.length || input.value === "all" && input.checked)) values = ["all"];
+        if (!values.length) { input.checked = true; return; }
+        ui[key] = values.join("|");
+        if (key === "fcDirection") ui.fcFlipped = false;
+        else if (key === "matchSize") initMatchGame();
         else if (key === "spellMode") nextSpellWord();
         else if (key === "quizDirection") nextQuizWord();
-        else reconfigurePractice();
-        render();
-      }
-      else if (Object.hasOwn(cardFilters,e.target.id)) {
-        const key = cardFilters[e.target.id];
-        ui[key] = e.target.value;
-        if (key === "fcDirection") ui.fcFlipped = false;
         else { resetFlashcards(); reconfigurePractice(); }
+        const opened = [...document.querySelectorAll(".practice-multi[open]")].map(el=>el.id);
+        const scroll = box.parentElement.scrollTop, sidebarTop = box.closest("aside").scrollTop;
+        const listTop = input.parentElement.parentElement.scrollTop;
         render();
+        for (const id of opened) document.getElementById(id)?.setAttribute("open","");
+        const next = document.getElementById(group);
+        if (next) {
+          next.parentElement.scrollTop = scroll; next.closest("aside").scrollTop = sidebarTop;
+          const replacement = [...next.querySelectorAll("input")].find(el=>el.value === input.value);
+          replacement?.focus({preventScroll:true});
+          next.querySelector('[role="group"]').scrollTop = listTop;
+        }
       }
     });
 
@@ -7486,28 +7558,86 @@
     });
 
     // Add Single Word Form
+    const formFields = document.getElementById('cw-forms');
+    for (const [key,[label,hint]] of Object.entries(wordFormLabels)) {
+      const wrapper = document.createElement('div');
+      wrapper.innerHTML = `<label for="cw-${key}" class="block text-xs font-semibold text-slate-600 mb-1">${label}</label>
+        <input id="cw-${key}" data-form-key="${key}" type="text" placeholder="${hint}" class="${document.getElementById('cw-de').className}">`;
+      formFields.append(wrapper);
+    }
+    function syncWordFields() {
+      const type = wordTypeSelect.value;
+      for (const input of formFields.querySelectorAll('input')) {
+        input.disabled = !fieldsByType[type]?.includes(input.dataset.formKey);
+        input.parentElement.hidden = input.disabled;
+      }
+      document.getElementById('cw-genitive').placeholder = type==='pronoun' ? 'meiner' : 'des Bahnhofs';
+      document.getElementById('cw-de').placeholder = ({verb:'fahren', adjective:'schnell', adverb:'gern',
+        pronoun:'ich', preposition:'mit', conjunction:'weil', numeral:'drei', particle:'doch',
+        interjection:'ach!', phrase:'zu Hause', other:'…'})[type] || 'Bahnhof';
+    }
+    function setWordSelection(text) {
+      const group = document.getElementById('cw-selection');
+      group.hidden = group.disabled = !text;
+      document.getElementById('cw-selected').value = text;
+      document.querySelector('label[for="cw-de"]').textContent = text ? 'Lug‘aviy shakli *' : 'Nemischa so‘z *';
+      document.querySelector('label[for="cw-uz"]').textContent = text ? 'Lug‘aviy shakl tarjimasi *' : 'O‘zbekcha tarjimasi *';
+    }
+    wordTypeSelect.addEventListener('change',syncWordFields);
+    syncWordFields();
     document.getElementById("add-word-form").addEventListener("submit", (e) => {
       e.preventDefault();
-      const art = document.getElementById("cw-article").value;
-      const de = document.getElementById("cw-de").value.trim();
-      const plural = document.getElementById("cw-plural").value.trim();
+      let art = wordTypeSelect.value;
+      let de = document.getElementById("cw-de").value.trim();
+      const selected = document.getElementById('cw-selection').disabled ? '' : document.getElementById('cw-selected').value;
+      const noun = selected && /^(der|die|das)\s+(\p{Lu}.*)$/u.exec(de);
+      if (noun) { art=noun[1]; de=noun[2]; }
+      const forms = Object.fromEntries([...formFields.querySelectorAll('input:enabled')]
+        .map(input => [input.dataset.formKey,input.value.trim()]).filter(([,value]) => value));
+      const plural = forms.plural || forms.perfect || '';
+      delete forms.plural;
+      delete forms.perfect;
       const pron = document.getElementById("cw-pron").value.trim() || de.toLowerCase();
       const uz = document.getElementById("cw-uz").value.trim();
       if (!de || !uz) return;
-      const dup = getAllWords().find(w => w.de.toLowerCase() === de.toLowerCase());
-      if (dup) {
+      const matches = getAllWords().filter(w => w.de.toLowerCase() === de.toLowerCase());
+      const dup = matches.find(w => w.de===de && w.art===art) ||
+        (selected ? matches.find(w => w.de===de && (art==='other' || w.art===art)) : matches[0]);
+      if (dup && !selected) {
         showToast(`«${fullGermanWord(dup)}» allaqachon mavjud (${dup.lessonId ? dup.lessonId + '-dars' : 'Shaxsiy'})!`, "warn");
         return;
       }
-      const newWord = { id: "cw_" + Date.now(), art, de, plural, pron, uz, lessonId: null, level: "Shaxsiy" };
-      state.customWords.unshift(newWord);
+      const newWord = { id: "cw_" + Date.now(), art, de, plural, forms, pron, uz, lessonId: null, level: "Shaxsiy" };
+      if (!dup) state.customWords.unshift(newWord);
+      if (selected) {
+        const word = dup || newWord;
+        const contextUz = document.getElementById('cw-context-uz').value.trim();
+        const textForms = (Array.isArray(word.textForms) ? word.textForms : []).filter(f => f.de !== selected);
+        textForms.push({de:selected,uz:contextUz});
+        state.wordAnnotations ??= {};
+        state.wordAnnotations[word.id] = {uz,textForms};
+      }
       invalidatePracticeCaches();
       saveState();
       e.target.reset();
+      syncWordFields();
       closeAllModals();
-      showToast(`«${fullGermanWord(newWord)}» lug'atga qo'shildi!`, "success");
+      showToast(`«${fullGermanWord(dup || newWord)}» saqlandi!`, "success");
       render();
     });
+
+    for (const picker of document.querySelectorAll('[data-json-target]')) {
+      picker.addEventListener('change', async () => {
+        const file = picker.files[0];
+        if (!file) return;
+        try {
+          const json = await file.text();
+          JSON.parse(json);
+          document.getElementById(picker.dataset.jsonTarget).value = json;
+        } catch { showToast("JSON faylini o‘qib bo‘lmadi. Formatini tekshiring.","error"); }
+        picker.value = '';
+      });
+    }
 
     // Schedule Lesson Import Handler
     document.getElementById("load-sample-json-btn").addEventListener("click", () => {
@@ -7524,7 +7654,7 @@
           {type:"choice",prompt:"Ich _____ gestern im Büro.",options:["war","waren"],answers:["war"]},
           "Kecha uyda edim. (Nemischaga tarjima qiling)"
         ],
-        words: [{de:"das Büro",plural:"die Büros",pron:"das byuro",uz:"ofis",meaningDe:"Ein Raum, in dem man arbeitet.",difficulty:"oson"}],
+        words: [{art:"verb",de:"sein",uz:"bo‘lmoq",forms:{present:"ist",past:"war",perfect:"ist gewesen"},textForms:[{de:"war",uz:"edi"}]}, {art:"das",de:"Büro",plural:"die Büros",pron:"das byuro",uz:"ofis",meaningDe:"Ein Raum, in dem man arbeitet.",difficulty:"oson"}],
         video: {
           title:"HABEN und SEIN im PRÄTERITUM",
           channel:"YourGermanTeacher",
@@ -7571,24 +7701,17 @@
         let newWords = [];
         if (raw.startsWith("[")) {
           const arr = JSON.parse(raw);
-          newWords = arr.map((w, i) => ({
-            id: w.id || `bw_${Date.now()}_${i}`,
-            art: ["der", "die", "das", "verb", "other"].includes(w.art) ? w.art : "other",
-            de: String(w.de || "").trim(),
-            plural: String(w.plural || "").trim(),
-            pron: String(w.pron || w.de || "").trim(),
-            uz: String(w.uz || "").trim(),
-            lessonId: w.lessonId || null,
-            level: w.level || "Import",
-            ...wordLearningFields(w)
-          })).filter(w => w.de && w.uz);
+          newWords = arr.map((w,i) => {
+            const word = normalizeImportedWord(w,`bw_${Date.now()}_${i}`);
+            return word && {...word,lessonId:w.lessonId || null,level:w.level || "Import"};
+          }).filter(w => w?.uz);
         } else {
           const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
           lines.forEach((line, i) => {
             const sep = line.includes(";") ? ";" : ",";
             const cols = line.split(sep).map(c => c.trim());
             if (cols.length >= 2) {
-              const hasArt = ["der", "die", "das", "verb", "other"].includes(cols[0].toLowerCase());
+              const hasArt = Object.hasOwn(wordTypeNames,cols[0].toLowerCase());
               if (hasArt && cols.length >= 3) {
                 newWords.push({
                   id: `bw_${Date.now()}_${i}`,
@@ -7627,7 +7750,7 @@
         showToast(`${newWords.length} ta yangi so'z bazaga qo'shildi!`, "success");
         render();
       } catch (e) {
-        showToast("Importda xatolik: CSV yoki JSON formatini tekshiring.", "error");
+        showToast(e instanceof SyntaxError ? "JSON formatini tekshiring." : e.message || "Importda xatolik.", "error");
       }
     });
 
@@ -7738,92 +7861,13 @@
     });
 
     // Avatar assets reuse selected LPC PNGs from the supplied character export.
-    const avatarFrames = {
-  "hurt:up": [
-    "assets/avatar/standard/hurt/up/1.png",
-    "assets/avatar/standard/hurt/up/2.png",
-    "assets/avatar/standard/hurt/up/3.png",
-    "assets/avatar/standard/hurt/up/4.png",
-    "assets/avatar/standard/hurt/up/5.png",
-    "assets/avatar/standard/hurt/up/6.png"
-  ],
-  "idle:down": [
-    "assets/avatar/standard/idle/down/1.png",
-    "assets/avatar/standard/idle/down/2.png"
-  ],
-  "walk:left": [
-    "assets/avatar/standard/walk/left/1.png",
-    "assets/avatar/standard/walk/left/2.png",
-    "assets/avatar/standard/walk/left/3.png",
-    "assets/avatar/standard/walk/left/4.png",
-    "assets/avatar/standard/walk/left/5.png",
-    "assets/avatar/standard/walk/left/6.png",
-    "assets/avatar/standard/walk/left/7.png",
-    "assets/avatar/standard/walk/left/8.png",
-    "assets/avatar/standard/walk/left/9.png"
-  ],
-  "walk:right": [
-    "assets/avatar/standard/walk/right/1.png",
-    "assets/avatar/standard/walk/right/2.png",
-    "assets/avatar/standard/walk/right/3.png",
-    "assets/avatar/standard/walk/right/4.png",
-    "assets/avatar/standard/walk/right/5.png",
-    "assets/avatar/standard/walk/right/6.png",
-    "assets/avatar/standard/walk/right/7.png",
-    "assets/avatar/standard/walk/right/8.png",
-    "assets/avatar/standard/walk/right/9.png"
-  ],
-  "run:left": [
-    "assets/avatar/standard/run/left/1.png",
-    "assets/avatar/standard/run/left/2.png",
-    "assets/avatar/standard/run/left/3.png",
-    "assets/avatar/standard/run/left/4.png",
-    "assets/avatar/standard/run/left/5.png",
-    "assets/avatar/standard/run/left/6.png",
-    "assets/avatar/standard/run/left/7.png",
-    "assets/avatar/standard/run/left/8.png"
-  ],
-  "run:right": [
-    "assets/avatar/standard/run/right/1.png",
-    "assets/avatar/standard/run/right/2.png",
-    "assets/avatar/standard/run/right/3.png",
-    "assets/avatar/standard/run/right/4.png",
-    "assets/avatar/standard/run/right/5.png",
-    "assets/avatar/standard/run/right/6.png",
-    "assets/avatar/standard/run/right/7.png",
-    "assets/avatar/standard/run/right/8.png"
-  ],
-  "jump:left": [
-    "assets/avatar/standard/jump/left/1.png",
-    "assets/avatar/standard/jump/left/2.png",
-    "assets/avatar/standard/jump/left/3.png",
-    "assets/avatar/standard/jump/left/4.png",
-    "assets/avatar/standard/jump/left/5.png"
-  ],
-  "jump:right": [
-    "assets/avatar/standard/jump/right/1.png",
-    "assets/avatar/standard/jump/right/2.png",
-    "assets/avatar/standard/jump/right/3.png",
-    "assets/avatar/standard/jump/right/4.png",
-    "assets/avatar/standard/jump/right/5.png"
-  ],
-  "climb:up": [
-    "assets/avatar/standard/climb/up/1.png",
-    "assets/avatar/standard/climb/up/2.png",
-    "assets/avatar/standard/climb/up/3.png",
-    "assets/avatar/standard/climb/up/4.png",
-    "assets/avatar/standard/climb/up/5.png",
-    "assets/avatar/standard/climb/up/6.png"
-  ],
-  "emote:down": [
-    "assets/avatar/standard/emote/down/1.png",
-    "assets/avatar/standard/emote/down/2.png",
-    "assets/avatar/standard/emote/down/3.png"
-  ]
-};
     const avatarRoot = document.getElementById('study-avatar');
     const avatarWorld = document.getElementById('avatar-world');
     const avatarSprite = document.getElementById('parkour-avatar');
+    const spriteLayer = document.getElementById('parkour-sprite');
+    const spriteFx = document.getElementById('parkour-fx');
+    const frameScale = 72 / 256;
+    const avatarDisplayScale = 128 / 72;
     const avatarLanding = document.getElementById('avatar-landing');
     const avatarDock = document.getElementById('study-avatar-toggle');
     const avatarSoundToggle = document.getElementById('avatar-sound-toggle');
@@ -7873,7 +7917,7 @@
     }
 
     function avatarObscured() {
-      return document.hidden || !!getOpenModal() || !!activeSpeechSession;
+      return document.hidden || document.getElementById('platform-guide')?.open || !!getOpenModal() || !!activeSpeechSession;
     }
 
     function checkAvatarReminder(now = new Date()) {
@@ -7888,12 +7932,34 @@
       requestInterfaceCue('avatarReminder');
     }
 
+    let miloReaction=null,miloReactionFrame=0;
+    function playMiloReaction(action,duration=450) {
+      if(!avatarFrames[action] || motionPreference.matches || avatarWorld.hidden)return;
+      cancelAnimationFrame(miloReactionFrame);
+      miloReaction={action,start:performance.now(),duration};
+      function frame(now){
+        if(!miloReaction)return;
+        if(avatarWorld.hidden || now-miloReaction.start>=duration){miloReaction=null;if(!avatar.moving)drawAvatarFrame('idle:down');return;}
+        drawAvatarFrame('idle:down');miloReactionFrame=requestAnimationFrame(frame);
+      }
+      frame(miloReaction.start);
+    }
     function drawAvatarFrame(action, index = 0) {
+      if(miloReaction){
+        const t=(performance.now()-miloReaction.start)/miloReaction.duration;
+        if(t<1){action=miloReaction.action;index=Math.max(0,Math.floor(t*avatarFrames[action].length));}
+      }
       const frames = avatarFrames[action];
-      const src = frames[index % frames.length];
+      const frameIndex = index % frames.length;
+      const src = frames[frameIndex];
       if (avatar.frame !== src) {
         avatarSprite.src = src;
         avatar.frame = src;
+        avatar.sole = avatarSoles[action][frameIndex] * frameScale;
+        const fx = avatarFxFrames[action]?.[frameIndex];
+        spriteFx.hidden = !fx;
+        if (fx) spriteFx.src = fx;
+        paintAvatar();
       }
       avatarSprite.dataset.pose = action.split(':')[0];
     }
@@ -7904,7 +7970,7 @@
 
     function measureAvatarHeader() {
       const bottom = avatarHeaderRow.getBoundingClientRect().bottom;
-      avatar.headerY = bottom + 15;
+      avatar.headerY = bottom;
       avatarWorld.style.setProperty('--avatar-header-edge', Math.max(0, bottom) + 'px');
     }
 
@@ -7923,16 +7989,16 @@
     function paintAvatar() {
       if (!avatar.position || avatarWorld.hidden) return;
       const { x, y } = avatarOnScreen(avatar.position);
-      const tuck = avatar.tuck || 0;
-      const size = (avatar.scale || 1) * (1 - tuck * .29);
+      const size = (avatar.scale || 1) * avatarDisplayScale;
       const spin = avatar.angle || 0;
-      const pivot = avatar.trick === 'roll' || (spin && avatar.trick !== 'skate') ? 40 : 68.6;
-      const foot = avatar.trick === 'roll' ? pivot + (23 + 5 * (1 - tuck)) * size : 68.6;
-      avatarSprite.style.transformOrigin = '50% ' + pivot + 'px';
-      avatarSprite.style.transform = 'translate3d(' + (x - 36) + 'px,' + (y - foot) + 'px,0) scale(' + size + ') rotate(' + spin + 'deg)';
+      const sole = avatar.sole ?? 222 * frameScale;
+      const pivot = spin ? 40 : sole;
+      const foot = pivot + (sole - pivot) * size;
+      spriteLayer.style.transformOrigin = '50% ' + pivot + 'px';
+      spriteLayer.style.transform = 'translate3d(' + (x - 36) + 'px,' + (y - foot) + 'px,0) scale(' + size + ') rotate(' + spin + 'deg)';
       if (prank.bubbleWidth) {
         const left = Math.max(5, Math.min(innerWidth - prank.bubbleWidth - 5, x - prank.bubbleWidth / 2));
-        recoveryMood.style.transform = `translate3d(${left}px,${Math.max(avatar.headerY - 10, y - 74)}px,0)`;
+        recoveryMood.style.transform = `translate3d(${left}px,${Math.max(avatar.headerY - 10, y - (72 * size + 2))}px,0)`;
       }
       if (avatar.landing) {
         const next = avatarOnScreen(avatar.landing);
@@ -7941,7 +8007,7 @@
     }
 
     window.parkourFeet = () => avatar.position && !avatarWorld.hidden && !document.fullscreenElement
-      ? {...avatarOnScreen(avatar.position), size:avatar.scale || 1, moving:avatar.moving || !!avatar.recovery}
+      ? {...avatarOnScreen(avatar.position), size:(avatar.scale || 1) * avatarDisplayScale, moving:avatar.moving || !!avatar.recovery, footerFall:!!avatar.recovery}
       : null;
 
     const avatarCardSelector = 'section.rounded-2xl, .motion-card, div.rounded-2xl.border, article.rounded-2xl, div.rounded-3xl.border, [data-action="fc-flip"], [data-action="srs-flip"]';
@@ -8014,6 +8080,9 @@
     const AVATAR_GRAVITY = 1850; // CSS px per second squared
 
     // The fall uses the viewport floor. The ascent binds to live card edges.
+    // 24 pixels per complete grip cycle, scaled from a 64px sprite to 72px.
+    const gripOffset=13.5;
+    const climbFrame=(rise,scale=1)=>Math.floor(Math.abs(rise)/(27*scale)*avatarFrames['climb:right'].length);
     const recoveryPhases = ['edge', 'fall', 'rise', 'angry', 'climb'];
     const avatarRouteKey = 'lernbuddy-route-v1:' + location.pathname;
     const recoveryMood = document.getElementById('avatar-mood');
@@ -8163,7 +8232,7 @@
           rect = card?.getBoundingClientRect();
         }
         const leg = r.leg;
-        const wall = rect ? (leg.side === 1 ? rect.left : rect.right) : leg.takeoff * innerWidth;
+        const wall = rect ? (leg.side === 1 ? rect.left : rect.right) - leg.side*gripOffset : leg.takeoff * innerWidth;
         const top = rect ? edges(rect).top : avatar.headerY;
         const grip = rect ? Math.max(top, Math.min(edges(rect).bottom, rect.top + rect.height * leg.grip)) : top;
         const startY = leg.floor ? avatarFooter.getBoundingClientRect().top : leg.y * innerHeight + leg.scroll - scrollY;
@@ -8191,9 +8260,19 @@
         } else if (leg.step === 'wall') {
           const stroke = t - .22 * Math.sin(t * 8 * Math.PI) / (8 * Math.PI);
           y = grip + (top - grip) * stroke;
-          drawAvatarFrame('climb:up', frame);
+          const facing = leg.side===1?'right':'left';
+          const handY=y-28;
+          const inside=wall+leg.side*(gripOffset+4);
+          if (handY < top+2) {
+            drawAvatarFrame('jump:'+facing, 3);
+          } else if (handY < innerHeight && !card.contains(document.elementFromPoint(inside,handY))) {
+            r.leg=null;
+            drawAvatarFrame('jump:'+facing, 1);
+            avatar.frameId=requestAnimationFrame(tick);
+            return;
+          } else drawAvatarFrame('climb:'+facing,climbFrame(grip-y));
         } else {
-          x += leg.side * 15 * t;
+          x += leg.side * (15+gripOffset) * t;
           drawAvatarFrame('walk:' + (leg.side === 1 ? 'right' : 'left'), frame);
         }
         avatar.position = { x, y, space: 'screen' };
@@ -8243,7 +8322,7 @@
         const sign = direction === 'left' ? -1 : 1;
         const durations = { edge: Math.max(220, Math.abs(edge - startX) / .165),
           fall: Math.max(80, 1000 * Math.sqrt(2 * (floor - startY) / AVATAR_GRAVITY)),
-          rise: 850, angry: 1150 };
+          rise: 920, angry: 1150 };
         const duration = durations[r.phase];
         const t = r.progress = Math.min(1, r.progress + dt / duration);
         const elapsed = duration * t;
@@ -8258,14 +8337,14 @@
         } else if (r.phase === 'fall') {
           x = edge + (floorX - edge) * t;
           y = startY + (floor - startY) * t * t;
-          avatar.angle = sign * (12 + 54 * t);
-          drawAvatarFrame('jump:' + direction, 2);
+          avatar.angle = sign * 15 * Math.sin(Math.PI*t);
+          drawAvatarFrame('fall:' + direction, Math.round(t*(avatarFrames['fall:'+direction].length-1)));
         } else if (r.phase === 'rise') {
-          // Hold the prone frame briefly, then play the supplied hurt strip backwards.
-          drawAvatarFrame('hurt:up', Math.round(5 * (1 - clampUnit((t - .22) / .78))));
+          // Contact, compression, hand plant, kneel and rise; both boots share the footer baseline.
+          drawAvatarFrame((r.wetLanding?'wetland:':'land:')+direction,Math.round(t*(avatarFrames['land:'+direction].length-1)));
         } else if (r.phase === 'angry') {
           x += Math.sin(6 * Math.PI * t) * 2;
-          drawAvatarFrame('emote:down', Math.floor(elapsed / 145));
+          drawAvatarFrame('angry:down', Math.floor(elapsed / 145));
           recoveryMood.style.transform = 'translate3d(' + Math.max(3, Math.min(innerWidth - 42, x - 19)) + 'px,' + (floor - 81) + 'px,0)';
         }
         if (r.phase === 'edge' && now >= cueAt) {
@@ -8278,13 +8357,62 @@
           const next = recoveryPhases[recoveryPhases.indexOf(r.phase) + 1];
           r.phase = next;
           r.progress = 0;
-          if (next === 'rise') requestInterfaceCue('avatarThud');
+          if (next === 'rise') {
+            r.wetLanding = !!window.pomodoroLiquid?.landInPool(floorX,startY,floor);
+            requestInterfaceCue('avatarThud');
+          }
           saveAvatarPosition();
           if (next === 'climb') { resumeCardAscent(r); return; }
         }
         avatar.frameId = requestAnimationFrame(tick);
       }
       tick(previous);
+    }
+
+    function climbAvatarCard(card, facing, landingX, done) {
+      const side = facing === 'right' ? 1 : -1;
+      const box = card.getBoundingClientRect();
+      const from = avatarOnScreen(avatar.position);
+      const wallX = rect => (side === 1 ? rect.left : rect.right) - side * gripOffset;
+      const entry = Math.min(box.height - 4, Math.max(45, Math.min(from.y - box.top, 132)));
+      const inset = landingX - box.left;
+      const landing = rect => avatarBodyPoint(rect.left + Math.max(8,Math.min(rect.width-8,inset)),rect.top);
+      const wall = avatarBodyPoint(wallX(box), box.top + entry);
+      jumpAvatarTo(avatarDirection(from.x,wallX(box)), wall, 34, () => {
+        const start = performance.now();
+        const duration = Math.max(170,(entry-40)*6);
+        function climb(now) {
+          if (!allowAvatarRoute()) { stopAvatarRoute(); return; }
+          const rect = card.getBoundingClientRect();
+          const t = clampUnit((now-start)/duration);
+          const y = rect.top + entry + (40-entry)*t;
+          const x = wallX(rect);
+          const inside = (side===1 ? rect.left : rect.right) + side*4;
+          const handY = y-28;
+          const prev = avatarOnScreen(avatar.position);
+          if (!card.isConnected || rect.height<45 || handY<=avatar.headerY || handY>=innerHeight ||
+              !card.contains(document.elementFromPoint(inside,handY)) ||
+              Math.abs(prev.x-x)>24 || Math.abs(prev.y-y)>48) {
+            enterAvatarHeader();
+            return;
+          }
+          avatar.moving = true;
+          avatar.position = avatarBodyPoint(x,y);
+          drawAvatarFrame('climb:'+facing,climbFrame((entry-40)*t));
+          paintAvatar();
+          if (t<1) avatar.frameId=requestAnimationFrame(climb);
+          else {
+            const lip=avatarBodyPoint(inside+side*10,rect.top);
+            jumpAvatarTo(facing,lip,18,()=>{
+              if (!card.isConnected) { enterAvatarHeader(); return; }
+              const goal=landing(card.getBoundingClientRect());
+              moveAvatarTo('walk:'+avatarDirection(lip.x,goal.x),goal,Math.max(160,Math.abs(goal.x-lip.x)*6),done);
+            });
+          }
+        }
+        requestInterfaceCue('avatarGrip');
+        climb(start);
+      });
     }
 
     function jumpAvatarTo(facing, to, height, done, options = {}) {
@@ -8295,12 +8423,14 @@
       const lift = Math.sqrt(2 * AVATAR_GRAVITY * peak);
       // Positive y points down. Use the descending root to reach the landing.
       const seconds = (lift + Math.sqrt(lift * lift + 2 * AVATAR_GRAVITY * deltaY)) / AVATAR_GRAVITY;
-      moveAvatarTo('jump:' + facing, to, seconds * 1000, done, {
+      const travelMs = Math.max(seconds * 1000, Math.abs(avatarOnScreen(to).x-from.x) / .34);
+      moveAvatarTo('jump:' + facing, to, travelMs, done, {
         ...options, flip:!wet && options.flip, gravityCurve: AVATAR_GRAVITY * seconds * seconds / 2
       });
     }
 
     function moveAvatarTo(phase, to, duration, done, { scale = 1, gravityCurve = 0, flip = false } = {}) {
+      cancelAnimationFrame(avatar.frameId);
       const from = avatar.position;
       let previous = performance.now(), elapsed = 0;
       const startScale = avatar.scale || 1;
@@ -8308,20 +8438,20 @@
       const airborne = gravityCurve > 0;
       const rolling = phase.startsWith('roll:');
       const facing = phase.endsWith(':left') ? -1 : 1;
-      const grip = phase === 'climb:up';
+      const grip = phase.startsWith('climb:');
       const cue = grip ? 'avatarGrip' : 'avatarStep';
       let nextStep = 100;
       let rollCuePlayed = false;
       avatar.moving = true;
       avatarWorld.hidden = false;
       avatar.trick = rolling ? 'roll' : flip ? 'flip' : null;
-      const sprite = rolling ? phase.replace('roll:', 'jump:') : phase;
+      const sprite = flip ? phase.replace('jump:', 'flip:') : phase;
       drawAvatarFrame(sprite);
       if (airborne) requestInterfaceCue('avatarJump');
       function step(now) {
         if (!allowAvatarRoute()) { stopAvatarRoute(); return; }
         const wet = !airborne && avatar.zone === 'body' && window.pomodoroLiquid?.onWetEdge(avatarOnScreen(avatar.position));
-        elapsed += Math.min(64,Math.max(0,now-previous)) * (wet ? .55 : 1);
+        elapsed += Math.min(32,Math.max(0,now-previous)) * (wet ? .55 : 1);
         previous = now;
         const progress = Math.min(1, elapsed / duration);
         if (rolling && !rollCuePlayed && elapsed >= 100) {
@@ -8341,15 +8471,15 @@
         avatar.angle = 0;
         avatar.tuck = 0;
         if (rolling || flip) {
-          const spin = rolling ? t : Math.min(1, Math.max(0, (progress - .13) / .69));
-          avatar.tuck = Math.sin(Math.PI * spin);
-          avatar.angle = facing * 360 * spin;
-          drawAvatarFrame(sprite, avatar.tuck > .25 ? 2 : 0);
+          // Rotation and tuck are already drawn into these frames.
+          drawAvatarFrame(sprite, Math.round(progress*(avatarFrames[sprite].length-1)));
           avatarSprite.dataset.pose = avatar.trick;
         } else if (airborne) {
-          drawAvatarFrame(phase, Math.floor(progress * (avatarFrames[phase].length - 1)));
+          const descending=end.y-start.y>65 && progress>.35;
+          const pose=descending?'fall:'+(facing<0?'left':'right'):phase;
+          drawAvatarFrame(pose,Math.round((descending?(progress-.35)/.65:progress)*(avatarFrames[pose].length-1)));
         } else {
-          drawAvatarFrame(phase, Math.floor(elapsed / (grip ? 160 : 135)));
+          drawAvatarFrame(wet && !grip ? "wade:"+(facing<0?"left":"right") : phase, grip ? climbFrame((end.y-start.y)*t,avatar.scale) : Math.floor(elapsed/135));
           if (elapsed >= nextStep && progress < .98) {
             requestInterfaceCue(cue);
             nextStep = elapsed + (grip ? 450 : 520);
@@ -8642,6 +8772,7 @@
     }
 
     function shakeAvatarFabric(el) {
+      playMiloReaction('shake:right',830);
       avatarPrankLine('Buncha chang qayerdan keldi?');
       requestInterfaceCue('avatarPaper');
       const folds = [el, ...[...el.children].filter(child => {
@@ -8688,7 +8819,7 @@
     function teaseFocusTimer(el) {
       avatarPrankLine('Taymerni bosaymi? Bir… ikki…');
       function tap() {
-        drawAvatarFrame('jump:right', 2);
+        playMiloReaction('tap:right',320);
         prankAfter(140, () => drawAvatarFrame('emote:down', 2));
         prankAnimate(el, [
           {scale: '1', outline: '0 solid #f59e0b00'},
@@ -8729,13 +8860,16 @@
         const angle = (Math.random() - .5) * 90;
         words.push({node, x: rect.left + rect.width / 2, y: rect.top, dx, dy, angle});
       }
+      if (!words.length) { finishAvatarPrank(); return; }
       const start = avatarOnScreen(avatar.position);
-      const kickX = Math.max(22, Math.min(innerWidth - 22, start.x + (start.x > innerWidth / 2 ? -32 : 32)));
-      jumpAvatarTo(avatarDirection(start.x, kickX), avatarBodyPoint(kickX, start.y), 25, () => {
+      const nearest = words.reduce((a,b) => Math.hypot(a.x-start.x,a.y-start.y) <= Math.hypot(b.x-start.x,b.y-start.y) ? a : b);
+      const kickX = Math.max(22, Math.min(innerWidth - 22, nearest.x + (start.x <= nearest.x ? -10 : 10)));
+      jumpAvatarTo(avatarDirection(start.x, kickX), avatarBodyPoint(kickX, nearest.y+7), 12, () => {
         if (!el.isConnected || el.firstChild !== source || source.textContent !== text) {
           finishAvatarPrank();
           return;
         }
+        playMiloReaction("kick:"+avatarDirection(kickX,nearest.x),420);
         prankEffects.append(...words.map(word => word.node));
         el.classList.add('avatar-prank-scattered');
         prank.active.restore = () => el.classList.remove('avatar-prank-scattered');
@@ -8764,6 +8898,7 @@
           moveAvatarTo('walk:' + avatarDirection(from.x, goal), avatarBodyPoint(goal, from.y),
             Math.max(160, Math.min(620, Math.abs(goal - from.x) * 6)), () => {
               if (!el.isConnected) { finishAvatarPrank(); return; }
+              playMiloReaction('gather:right',480);
               requestInterfaceCue('avatarGrip');
               batch.forEach((word, index) => {
                 prankAnimate(word.node, [
@@ -8775,7 +8910,7 @@
               prankAfter(600, remaining.length ? gather : finishAvatarPrank);
             });
         }
-      }, {flip: true});
+      });
     }
 
     function pullAvatarBadges(el) {
@@ -8804,6 +8939,7 @@
     }
 
     function fiddleAvatarControl(el) {
+      playMiloReaction(el.dataset.action==='toggle-block'?'tap:right':'turn:right');
       if (el.dataset.action === 'toggle-block') {
         const mark = el.querySelector('[data-block-mark]') || el;
         mark.classList.add('avatar-prank-check');
@@ -8823,11 +8959,37 @@
 
     function approachAvatarPrank(target, platforms) {
       const from = avatarOnScreen(avatar.position);
-      const landing = avatarBodyPoint(target.x, target.y);
+      const visited = new Set();
+      const trick = avatarPranks[target.kind];
+      const locate = () => trick.point ? trick.point(target.el,target.x) : prankPoint(target.el,target.x,trick.center);
       const depart = () => {
         const start = avatarOnScreen(avatar.position);
-        const facing = avatarDirection(start.x, target.x);
-        const rise = start.y - target.y;
+        const point = target.el.isConnected && locate();
+        if (!point) { scheduleAvatarMove(runAvatarHop, avatarPause()); return; }
+        const distance = Math.hypot(point.x-start.x,point.y-start.y);
+        // Break long approaches at real ledges, remeasuring the text after each landing.
+        if (distance > 180) {
+          const stops = getAvatarPlatforms().filter(p => !visited.has(p.card)).map(p => {
+            const x = Math.max(p.left,Math.min(p.right,point.x));
+            return {p,x,leg:Math.hypot(x-start.x,p.y-start.y),left:Math.hypot(point.x-x,point.y-p.y)};
+          }).filter(stop => stop.leg >= 32 && stop.leg < distance &&
+            stop.left < distance-48 && start.y-stop.p.y <= 82 && stop.p.y-start.y <= 235);
+          stops.sort((a,b) => a.leg+a.left-b.leg-b.left || a.leg-b.leg);
+          const stop = stops[0];
+          if (stop) {
+            visited.add(stop.p.card);
+            const to = avatarBodyPoint(stop.x,stop.p.y);
+            const direction = avatarDirection(start.x,stop.x);
+            const next = () => { avatarLanded(stop.p); depart(); };
+            if (Math.abs(stop.p.y-start.y)<2 && stop.p.card===avatar.platform)
+              moveAvatarTo('walk:'+direction,to,stop.leg*7,next);
+            else jumpAvatarTo(direction,to,22,next);
+            return;
+          }
+        }
+        const landing = avatarBodyPoint(point.x,point.y);
+        const facing = avatarDirection(start.x, point.x);
+        const rise = start.y - point.y;
         const finish = () => {
           avatarLanded({card: target.el});
           const trick = avatarPranks[target.kind];
@@ -8840,11 +9002,10 @@
         };
         avatar.landing = landing;
         avatarWorld.dataset.moving = '';
-        if (rise > 100) {
-          const grip = { ...landing, y: landing.y + rise - 45 };
-          jumpAvatarTo(facing, grip, 58, () => moveAvatarTo('climb:up', landing, 340 + (rise - 45) * 4, finish));
+        if (rise > 100 && target.el.matches(avatarCardSelector) && target.el.clientHeight >= 70) {
+          climbAvatarCard(target.el, facing, point.x, finish);
         } else {
-          jumpAvatarTo(facing, landing, 54, finish, { flip: Math.abs(start.x - target.x) > 60 });
+          jumpAvatarTo(facing, landing, 54, finish, { flip: Math.abs(start.x - point.x) > 60 });
         }
       };
       const ledge = platforms.find(p => Math.abs(p.y - from.y) < 10 && from.x >= p.left - 3 && from.x <= p.right + 3);
@@ -8867,13 +9028,12 @@
         else enterAvatarHeader();
         return;
       }
-      setAvatarZone('body');
-      if (avatar.position?.space !== 'body') {
-        if (avatar.position) { returnAvatarToBody(); return; }
-        const first = platforms[0] || { card: targetPrank.el, left: targetPrank.x, right: targetPrank.x, y: targetPrank.y };
-        avatar.position = avatarBodyPoint(first.left + Math.min(36, (first.right - first.left) / 2), first.y);
-        avatar.platform = first.card;
+      if (!avatar.position) {
+        enterAvatarHeader();
+        return;
       }
+      if (avatar.position.space !== 'body') { returnAvatarToBody(); return; }
+      setAvatarZone('body');
       const from = avatarOnScreen(avatar.position);
       if (from.y < avatar.headerY - 20 || from.y > innerHeight + 40 || from.x < -24 || from.x > innerWidth + 24) {
         enterAvatarHeader();
@@ -8942,13 +9102,7 @@
       };
 
       if (target.climb) {
-        const wallX = from.x < target.x ? target.p.left - 12 : target.p.right + 12;
-        const wallY = Math.min(from.y, target.y + 132);
-        const wall = avatarBodyPoint(wallX, wallY);
-        const ledge = avatarBodyPoint(wallX, target.y);
-        jumpAvatarTo(avatarDirection(from.x, wallX), wall, 34, () =>
-          moveAvatarTo('climb:up', ledge, 470 + (wallY - target.y) * 5.8, () =>
-            moveAvatarTo('walk:' + avatarDirection(wallX, target.x), landing, 420 + Math.abs(target.x - wallX) * 5.5, finish)));
+        climbAvatarCard(target.p.card, facing, target.x, finish);
       } else if (target.p.card === fromCard && Math.abs(horizontal) >= 55) {
         const takeoff = avatarBodyPoint(from.x + horizontal * .31, from.y);
         moveAvatarTo('walk:' + facing, takeoff, 510, () => jumpAvatarTo(facing, landing, flip ? 65 : 37, land, { flip }));
@@ -9011,13 +9165,7 @@
         scheduleAvatarReturn(300);
       };
       const direction = avatarDirection(x, goal);
-      if (y - avatar.headerY > 100) {
-        const grip = { x: goal, y: y - 40, space: 'screen' };
-        jumpAvatarTo(direction, grip, 62, () =>
-          moveAvatarTo('climb:up', headerPoint, 540 + (grip.y - avatar.headerY) * 2.8, arrive, { scale: .58 }), { scale: .72 });
-      } else {
-        jumpAvatarTo(direction, headerPoint, 28, arrive, { scale: .58 });
-      }
+      jumpAvatarTo(direction, headerPoint, 28, arrive, { scale: .58 });
     }
 
     function returnAvatarToBody() {
@@ -9156,11 +9304,8 @@
       measureAvatarHeader();
       setAvatarZone('body');
       restoreAvatarPosition();
-      avatar.preloaded = Object.values(avatarFrames).flat().map(src => {
-        const frame = new Image();
-        frame.src = src;
-        return frame;
-      });
+      // Load special poses on first use; only warm the common walking cycle at boot.
+      avatar.preloaded=avatarFrames['walk:right'].map(src=>{const image=new Image();image.src=src;return image;});
       syncAvatarView();
       setInterval(checkAvatarReminder, 20_000);
     }

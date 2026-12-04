@@ -1,0 +1,65 @@
+{
+  "title": "Unterwegs – yo‘lda",
+  "level": "A1.2",
+  "summary": "Transport va yo‘l haqida gapirish.",
+  "words": [
+    {
+      "art": "der",
+      "de": "Weg",
+      "uz": "yo‘l",
+      "forms": {
+        "plural": "die Wege",
+        "genitive": "des Weges"
+      }
+    },
+    {
+      "art": "die",
+      "de": "Straße",
+      "uz": "ko‘cha",
+      "forms": {
+        "plural": "die Straßen"
+      }
+    },
+    {
+      "art": "das",
+      "de": "Fahrrad",
+      "uz": "velosiped",
+      "forms": {
+        "plural": "die Fahrräder"
+      }
+    },
+    {
+      "art": "verb",
+      "de": "fahren",
+      "uz": "bormoq (transportda)",
+      "forms": {
+        "present": "fährt",
+        "past": "fuhr",
+        "perfect": "ist gefahren"
+      },
+      "meaningDe": "sich mit einem Fahrzeug fortbewegen",
+      "difficulty": "o'rta",
+      "textForms": [
+        {
+          "de": "fuhr",
+          "uz": "transportda bordi"
+        }
+      ]
+    },
+    {
+      "art": "adjective",
+      "de": "schnell",
+      "uz": "tez",
+      "forms": {
+        "comparative": "schneller",
+        "superlative": "am schnellsten"
+      }
+    }
+  ],
+  "examples": [
+    {
+      "de": "Er fuhr mit dem Fahrrad.",
+      "uz": "U velosipedda bordi."
+    }
+  ]
+}

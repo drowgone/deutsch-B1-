@@ -1,5 +1,5 @@
 // Touch players share the same orientation and controls lifecycle.
-function mobileFullscreen(panel, signal) {
+function mobileFullscreen(panel, signal, manageIdle = true) {
   const touch = matchMedia('(pointer:coarse), (hover:none)');
   let active = false, timeout, swallowTap = false;
   const view = document.createElement('div');
@@ -7,10 +7,10 @@ function mobileFullscreen(panel, signal) {
   view.append(...panel.childNodes);
   panel.append(view);
   function hide() {
-    if (!panel.classList.contains('movie-tools-open')) panel.classList.add('movie-idle');
+    if (manageIdle && !panel.classList.contains('movie-tools-open')) panel.classList.add('movie-idle');
   }
   function reveal() {
-    if (!active) return;
+    if (!active || !manageIdle) return;
     panel.classList.remove('movie-idle');
     clearTimeout(timeout);
     timeout = setTimeout(hide,2400);
@@ -26,12 +26,12 @@ function mobileFullscreen(panel, signal) {
       if (document.fullscreenElement === panel) window.screen.orientation?.lock?.('landscape').catch(() => {});
     } else {
       swallowTap = false;
-      panel.classList.remove('movie-idle');
+      if (manageIdle) panel.classList.remove('movie-idle');
       try { window.screen.orientation?.unlock?.(); } catch {}
     }
   }
   panel.addEventListener('pointerdown',e => {
-    if (!active) return;
+    if (!active || !manageIdle) return;
     swallowTap = panel.classList.contains('movie-idle') && !!e.target.closest('.movie-stage');
     reveal();
   },{signal,capture:true});

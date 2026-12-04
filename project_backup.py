@@ -59,7 +59,7 @@ def write_archive(output, profile):
             else:
                 raise ValueError('Oddiy fayl emas: ' + name)
 
-        for name in ('index.html', 'start.sh', 'movie_server.py', 'movie_tracks.py', 'movie_words.py', 'platform_profile.py', 'project_backup.py', 'Movie-qollanma.txt', 'Zaxira-qollanma.txt', 'assets', 'movie', '.speech-runtime'):
+        for name in ('index.html', 'start.sh', 'movie_server.py', 'movie_tracks.py', 'movie_words.py', 'platform_profile.py', 'obsidian_lessons.py', 'obsidian_graph.py', 'project_backup.py', 'Movie-qollanma.txt', 'Zaxira-qollanma.txt', 'assets', 'movie', '.speech-runtime'):
             if name in ('movie', '.speech-runtime') and not (ROOT / name).exists():
                 continue
             add(ROOT / name, name)

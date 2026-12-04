@@ -1,0 +1,130 @@
+[
+  {
+    "art": "der",
+    "de": "Weg",
+    "uz": "yo‘l",
+    "forms": {
+      "plural": "die Wege",
+      "genitive": "des Weges"
+    }
+  },
+  {
+    "art": "die",
+    "de": "Straße",
+    "uz": "ko‘cha",
+    "forms": {
+      "plural": "die Straßen"
+    }
+  },
+  {
+    "art": "das",
+    "de": "Fahrrad",
+    "uz": "velosiped",
+    "forms": {
+      "plural": "die Fahrräder"
+    }
+  },
+  {
+    "art": "verb",
+    "de": "fahren",
+    "uz": "bormoq (transportda)",
+    "forms": {
+      "present": "fährt",
+      "past": "fuhr",
+      "perfect": "ist gefahren"
+    },
+    "meaningDe": "sich mit einem Fahrzeug fortbewegen",
+    "difficulty": "o'rta",
+    "textForms": [
+      {
+        "de": "fuhr",
+        "uz": "transportda bordi"
+      }
+    ]
+  },
+  {
+    "art": "adjective",
+    "de": "schnell",
+    "uz": "tez",
+    "forms": {
+      "comparative": "schneller",
+      "superlative": "am schnellsten"
+    }
+  },
+  {
+    "art": "adverb",
+    "de": "gern",
+    "uz": "bajonidil",
+    "forms": {
+      "comparative": "lieber",
+      "superlative": "am liebsten"
+    }
+  },
+  {
+    "art": "pronoun",
+    "de": "ich",
+    "uz": "men",
+    "forms": {
+      "accusative": "mich",
+      "dative": "mir",
+      "genitive": "meiner"
+    }
+  },
+  {
+    "art": "preposition",
+    "de": "mit",
+    "uz": "bilan",
+    "forms": {
+      "governs": "Dativ",
+      "example": "Ich fahre mit dem Bus."
+    }
+  },
+  {
+    "art": "conjunction",
+    "de": "weil",
+    "uz": "chunki",
+    "forms": {
+      "example": "Ich gehe zu Fuß, weil das Wetter schön ist."
+    }
+  },
+  {
+    "art": "numeral",
+    "de": "drei",
+    "uz": "uch",
+    "forms": {
+      "ordinal": "der dritte"
+    }
+  },
+  {
+    "art": "particle",
+    "de": "doch",
+    "uz": "axir",
+    "forms": {
+      "example": "Das weißt du doch."
+    }
+  },
+  {
+    "art": "interjection",
+    "de": "ach",
+    "uz": "eh",
+    "forms": {
+      "example": "Ach, wie schön!"
+    }
+  },
+  {
+    "art": "phrase",
+    "de": "zu Fuß",
+    "uz": "piyoda",
+    "forms": {
+      "example": "Wir gehen zu Fuß."
+    }
+  },
+  {
+    "art": "other",
+    "de": "usw.",
+    "uz": "va hokazo",
+    "forms": {
+      "example": "Wir kaufen Brot, Milch usw."
+    }
+  }
+]

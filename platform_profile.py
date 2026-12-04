@@ -2,6 +2,7 @@
 import json
 import os
 import sqlite3
+import obsidian_lessons
 from contextlib import closing
 from pathlib import Path
 
@@ -19,6 +20,7 @@ def connect():
     db = sqlite3.connect(DATABASE)
     db.execute("CREATE TABLE IF NOT EXISTS profile (id INTEGER PRIMARY KEY, data TEXT NOT NULL)")
     db.execute("CREATE TABLE IF NOT EXISTS applied (stamp INTEGER PRIMARY KEY, token TEXT UNIQUE NOT NULL)")
+    db.execute("CREATE TABLE IF NOT EXISTS obsidian_queue (id TEXT PRIMARY KEY, lesson TEXT NOT NULL)")
     return db
 
 
@@ -105,6 +107,8 @@ def apply_profile(payload):
         if db.execute("SELECT 1 FROM applied WHERE token = ?", (token,)).fetchone():
             return
         profile = read(db)
+        track = any(c["path"][0] == "state" and (len(c["path"]) == 1 or c["path"][1] == "customLessons") for c in changes)
+        before = obsidian_lessons.lessons(profile) if track else {}
         for change in changes:
             path = change["path"]
             parent = profile
@@ -123,3 +127,7 @@ def apply_profile(payload):
                    (json.dumps(profile, ensure_ascii=False, allow_nan=False),))
         db.execute("INSERT INTO applied (token) VALUES (?)", (token,))
         db.execute("DELETE FROM applied WHERE stamp <= (SELECT max(stamp) - 512 FROM applied)")
+        if track:
+            obsidian_lessons.enqueue(db,before,obsidian_lessons.lessons(profile))
+    if track:
+        obsidian_lessons.wake.set()
