@@ -12,6 +12,15 @@
   window.androidSpeech=(id,event,charIndex)=>{
     if(id===serial)current?.['on'+event]?.({name:'word',charIndex});
   };
+  window.androidRecording=active=>send('recording',{active});
+  window.androidPip=active=>{
+    document.documentElement.classList.toggle('tv-pip',active);
+    if(active){
+      document.querySelectorAll(':popover-open').forEach(p=>p.hidePopover());
+      document.querySelectorAll('dialog[open]').forEach(d=>d.close());
+    }
+  };
+  window.androidStopTV=()=>document.querySelector('[data-tv-record][aria-pressed=true]')?.click();
   window.androidImmersive=active=>send('immersive',{active});
   window.androidNavigate=tab=>document.querySelector('#platform-header [data-nav="'+tab+'"]')?.click();
   window.androidBack=()=>{

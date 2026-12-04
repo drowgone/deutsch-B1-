@@ -1,6 +1,16 @@
 package uz.deutschb1.mobile
 
 import android.app.Activity
+import android.app.PendingIntent
+import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.graphics.drawable.Icon
+import android.os.Build
+import android.util.Rational
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
@@ -28,6 +38,16 @@ class MainActivity : Activity() {
     private val tabs = linkedMapOf<String, TextView>()
     private val link by lazy { LibraryLink.get(this) }
     private var immersive = false
+    private var recording = false
+    private val pipSupported by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
+    private val pipAction = "uz.deutschb1.mobile.TV." + java.util.UUID.randomUUID()
+    private val pipReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (!recording || intent.action != pipAction) return
+            web.evaluateJavascript(if (intent.getIntExtra("control", 0) == 1)
+                "document.querySelector('#tv-mute')?.click()" else "androidStopTV()", null)
+        }
+    }
     private lateinit var palette: TextView
     private lateinit var library: TextView
     private var fullscreen: View? = null
@@ -151,6 +171,17 @@ class MainActivity : Activity() {
                         }
                         palette.contentDescription = data.optString("title")
                     }
+                    "recording" -> {
+                        recording = data.optBoolean("active")
+                        web.keepScreenOn = recording
+                        if (pipSupported) setPictureInPictureParams(pipParams())
+                        if (!recording && isInPictureInPictureMode) moveTaskToBack(true)
+                        if (recording && (!pipSupported || getSystemService(android.app.AppOpsManager::class.java)
+                                .checkOpNoThrow("android:picture_in_picture", android.os.Process.myUid(), packageName)
+                                != android.app.AppOpsManager.MODE_ALLOWED)) {
+                            Toast.makeText(this@MainActivity, "Kichik oyna uchun Android sozlamalarida Picture-in-picture ruxsatini yoqing.", Toast.LENGTH_LONG).show()
+                        }
+                    }
                     "immersive" -> {
                         immersive = data.optBoolean("active")
                         bar.visibility = if (immersive) View.GONE else View.VISIBLE
@@ -206,6 +237,9 @@ class MainActivity : Activity() {
             override fun onError(id: String) = speechEvent(id, "error")
             override fun onRangeStart(id: String, start: Int, end: Int, frame: Int) = speechEvent(id, "boundary", start)
         })
+        if (Build.VERSION.SDK_INT >= 33)
+            registerReceiver(pipReceiver, IntentFilter(pipAction), Context.RECEIVER_NOT_EXPORTED)
+        else registerReceiver(pipReceiver, IntentFilter(pipAction))
         web.loadUrl(origin)
     }
 
@@ -255,17 +289,55 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun pipParams(): PictureInPictureParams {
+        fun action(id: Int, title: String, icon: Int): RemoteAction {
+            val intent = Intent(pipAction).setPackage(packageName).putExtra("control", id)
+            val send = PendingIntent.getBroadcast(this, id, intent, PendingIntent.FLAG_IMMUTABLE)
+            return RemoteAction(Icon.createWithResource(this, icon), title, title, send)
+        }
+        val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
+        builder.setActions(if (!recording) emptyList() else listOf(
+            action(1, "Ovozni yoqish yoki o‘chirish", android.R.drawable.ic_lock_silent_mode),
+            action(2, "Yozishni tugatish", R.drawable.stop_recording)))
+        if (Build.VERSION.SDK_INT >= 31) builder.setAutoEnterEnabled(recording).setSeamlessResizeEnabled(false)
+        return builder.build()
+    }
+
+    private fun miniWindow() = recording && pipSupported &&
+        runCatching { enterPictureInPictureMode(pipParams()) }.getOrDefault(false)
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < 31) miniWindow()
+    }
+
+    override fun onPictureInPictureModeChanged(active: Boolean, config: Configuration) {
+        super.onPictureInPictureModeChanged(active, config)
+        bar.visibility = if (active || immersive) View.GONE else View.VISIBLE
+        web.evaluateJavascript("window.androidPip?.($active)", null)
+    }
+
     override fun onBackPressed() {
-        web.evaluateJavascript("window.androidBack?.()") { if (it != "true") moveTaskToBack(true) }
+        web.evaluateJavascript("window.androidBack?.()") { if (it != "true" && !miniWindow()) moveTaskToBack(true) }
     }
 
     override fun onPause() {
-        web.evaluateJavascript("document.querySelectorAll('video').forEach(v=>v.pause());window.stopGermanSpeech?.();", null)
+        val selector = if (recording) "video:not(.tv-console video)" else "video"
+        web.evaluateJavascript("document.querySelectorAll('$selector').forEach(v=>v.pause());window.stopGermanSpeech?.();", null)
         speech?.stop()
         super.onPause()
     }
 
+    override fun onStop() {
+        // Leaving for PiP pauses the Activity but it stays visible. A dismissed
+        // window (or a denied PiP permission) can no longer display the stream.
+        if (recording && !isChangingConfigurations)
+            web.evaluateJavascript("window.androidStopTV?.()", null)
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        unregisterReceiver(pipReceiver)
         speech?.shutdown()
         web.destroy()
         super.onDestroy()

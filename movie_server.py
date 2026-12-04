@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Watch movie/ and serve browser-ready German shadowing tracks on loopback."""
+import tv_source
 import mobile_link
 import movie_tracks
 import movie_words
@@ -368,12 +369,17 @@ def finish_draft(folder):
                         stamp = time.strftime("%Y-%m-%d %H-%M-%S", time.localtime(part.stat().st_mtime))
                         title = f"TV - {channel} - {stamp} - {folder.name}"
                         ext = meta["ext"]
+                        if ext == "hls":
+                            break
                     for start, end, text in meta["cues"]:
                         if cues and cues[-1][1:] == [start, text]:
                             cues[-1][1] = end
                         else:
                             cues.append([start, end, text])
                     shutil.copyfileobj(src, dest)
+        if ext == "hls":
+            (work / "input").unlink()
+            cues = tv_source.assemble(parts, work)
         if not (MOVIES / (title+".mkv")).exists():
             save_tv_clip(work / "input", work, channel, ext, cues, title)
     if folder.parent == TV_DRAFTS / "mobile":
@@ -637,7 +643,7 @@ class Handler(BaseHTTPRequestHandler):
                         if not 0 < meta_size < size <= 128*1024**2 or meta_size > 1024**2:
                             return self.send_error(413)
                         meta = json.loads(self.rfile.read(meta_size))
-                        if meta["ext"] not in {"webm","mp4"} or not isinstance(meta["channel"],str) or not isinstance(meta["cues"],list):
+                        if meta["ext"] not in {"webm","mp4","hls"} or not isinstance(meta["channel"],str) or not isinstance(meta["cues"],list):
                             return self.send_error(400)
                         index = int(action)
                         if index and not (folder / f"{index-1:08d}.part").exists():

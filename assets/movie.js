@@ -268,7 +268,7 @@ const moviePlayer = (() => {
         else reveal();
       }
     };
-    const restoredMode = restoreMedia;
+    const restoredMode = liveTV.isFloating() ? 'tv' : restoreMedia;
     restoreMedia = '';
     if (restoredMode) buttons.find(button => button.dataset.media === restoredMode)?.click();
   }

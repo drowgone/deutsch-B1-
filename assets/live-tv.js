@@ -70,18 +70,31 @@ const liveTV = (() => {
     };
   }
 
+  let floating;
+  const app=!!window.androidBase;
+  function move(panel,target) {
+    if(target.moveBefore)target.moveBefore(panel,null);
+    else target.append(panel);
+  }
   function mount(root,prefs,save) {
+    if(floating){
+      const {panel,leave}=floating;
+      floating=null;
+      move(panel,root);
+      panel.classList.remove('tv-mini');
+      return leave;
+    }
     root.innerHTML = `<section class="tv-console movie-player" aria-label="Nemischa TV">
       <div class="tv-channel"><i data-lucide="tv" aria-hidden="true"></i><span class="tv-channel-label">Telekanal</span><select hidden aria-label="Telekanal"></select><button type="button" data-tv-channels aria-haspopup="dialog" aria-controls="tv-channels-panel" aria-expanded="false"></button></div>
       <div class="movie-stage" tabindex="0" aria-label="TV pleyeri"><video playsinline crossorigin="anonymous" aria-label="Jonli efir"></video>
       <span class="tv-pause-indicator" aria-hidden="true"></span>
       <span class="tv-record-badge" hidden>● REC</span><span class="movie-loading" role="status"></span><div class="movie-caption" hidden><span lang="de"></span></div></div>
       ${mediaTransport('tv',name=>'<i data-lucide="'+name+'"></i>',[0.5,0.75,0.9,1,1.25,1.5,2])}</section>`;
-    const get = s => root.querySelector(s);
-    const panel = get('section'), video = get('video'), select = get('select');
+    const panel=root.firstElementChild, get=s=>panel.querySelector(s);
+    const video = get('video'), select = get('select');
     const play = get('#tv-play'), mute = get('#tv-mute'), volume = get('#tv-volume');
     const status = get('[role=status]'), full = get('#tv-full');
-    let engine, revision = 0, failed = false, closed = false;
+    let engine, sourceRecorder, revision = 0, failed = false, closed = false;
     const overlay = get('.movie-caption'), cc = get('#tv-cc');
     const render = captionDisplay.renderer(overlay.firstElementChild);
     const lines = new WeakMap(), listeners = new AbortController();
@@ -165,6 +178,11 @@ const liveTV = (() => {
     function recordingDone(err){
       stopRecording=null;record.disabled=false;record.textContent='Yozib olish';record.setAttribute('aria-pressed','false');badge.hidden=true;
       captureCaptions=false;
+      if(app){
+        window.androidRecording(false);
+        updateTimeline();rate.disabled=false;
+        if(floating?.panel===panel){floating=null;destroy();panel.remove();}
+      }
       if(!closed){selectHlsTrack();if(!enabled)auto.stop();}
       if(!closed && err)message(err);
     }
@@ -172,10 +190,17 @@ const liveTV = (() => {
       if(stopRecording){stopRecording('button');record.disabled=true;record.textContent="Saqlanmoqda…";badge.hidden=true;return;}
       try{
         message('');captureCaptions=true;selectHlsTrack();syncAuto();
-        stopRecording=recordTVClip(video,()=>Array.from(track?.activeCues||[],cue=>{
+        const read=()=>Array.from(track?.activeCues||[],cue=>{
           if(!cue.getCueAsHTML)return cue.text || "";
           if(!lines.has(cue))lines.set(cue,captionLine(cue));return lines.get(cue).text;
-        }).join('\n') || autoLine?.text || '',select.selectedOptions[0].text,recordingDone);
+        }).join('\n') || autoLine?.text || '';
+        const channel=select.selectedOptions[0].text;
+        if(app){
+          if(!sourceRecorder)throw Error('Asl efir qismlarini olish uchun Android WebView’ni yangilang.');
+          stopRecording=sourceRecorder(read,channel,recordingDone);
+          updateTimeline();rate.disabled=true;rate.value='1';video.playbackRate=1;
+          window.androidRecording(true);
+        }else stopRecording=recordTVClip(video,read,channel,recordingDone);
         record.textContent='Yozishni tugatish';record.setAttribute('aria-pressed','true');badge.hidden=false;
         if(!track)window.showToast?.('Yozilmoqda. Ko‘rsatilgan subtitrlar ham saqlanadi.','info');
       }catch(err){recordingDone(err.name==='SecurityError'?'Bu kanal yozib olishga ruxsat bermaydi.':err.message);}
@@ -187,11 +212,13 @@ const liveTV = (() => {
       window.lucide?.createIcons({root:button});
     }
     function syncPauseIndicator() {
-      panel.classList.toggle('tv-paused',video.paused && video.readyState >= 2 && !video.ended && !failed);
+      panel.classList.toggle('tv-paused',!app && video.paused && video.readyState >= 2 && !video.ended && !failed);
     }
     function refresh() {
       syncPauseIndicator();
-      label(play,failed?'Qayta ulanish':video.paused?'Ijro etish':'Pauza',failed?'rotate-cw':video.paused?'play':'pause',true);
+      if(app && !failed && !video.paused)label(play,'Jonli efirga qaytish','radio',true);
+      else label(play,failed?'Qayta ulanish':video.paused?'Ijro etish':'Pauza',failed?'rotate-cw':video.paused?'play':'pause',true);
+      panel.classList.toggle('tv-silent',video.muted);
       label(mute,video.muted?'Ovozni yoqish':'Ovozni o‘chirish',video.muted?'volume-x':'volume-2');
     }
     function error() {
@@ -202,7 +229,7 @@ const liveTV = (() => {
       stopRecording?.();
       const id = ++revision;lastNative=-Infinity;auto.stop();
       useTrack(null);
-      engine?.destroy(); engine = null;
+      engine?.destroy(); engine = null;sourceRecorder=null;
       video.pause(); video.removeAttribute('src'); video.load();
       failed = false; message('Efirga ulanmoqda…'); refresh();
       const url = select.value;
@@ -222,6 +249,7 @@ const liveTV = (() => {
           video.src=url; begin(); return;
         }
         engine = new Hls({maxBufferLength:20,capLevelToPlayerSize:false});
+        if(app)sourceRecorder=tvSourceRecorder(engine,video);
         engine.on(Hls.Events.ERROR,(_,data) => { if (id === revision && data.fatal) error(); });
         engine.on(Hls.Events.SUBTITLE_TRACKS_UPDATED,selectHlsTrack);
         engine.on(Hls.Events.MANIFEST_PARSED,() => { if (id === revision) { selectHlsTrack(); begin(); } });
@@ -236,7 +264,7 @@ const liveTV = (() => {
     }
     select.value = Array.from(select.options).find(option => option.text === prefs.channel).value;
     select.onchange = () => { remember(); start(); };
-    play.onclick = () => failed ? start() : video.paused ? video.play().catch(error) : video.pause();
+    play.onclick = () => failed ? start() : video.paused ? video.play().catch(error) : app ? jump(engine?.liveSyncPosition ?? Number(seek.max)) : video.pause();
     const seek=get('#tv-seek'), back=get('#tv-back'), forward=get('#tv-forward'), rate=get('#tv-rate');
     rate.value='1';
     rate.onchange=()=>{video.playbackRate=Number(rate.value);};
@@ -245,7 +273,8 @@ const liveTV = (() => {
       const ranges=video.seekable, last=ranges.length-1;
       const end=last<0?0:ranges.end(last), start=last<0?0:ranges.start(last);
       const behind=Math.max(0,end-video.currentTime);
-      seek.disabled=end-start<1;
+      seek.disabled=end-start<1 || (app && !!stopRecording);
+      play.disabled=app && !!stopRecording && !failed && !video.paused;
       seek.min=start;seek.max=end;seek.value=video.currentTime;
       back.disabled=seek.disabled || video.currentTime-start<1;
       forward.disabled=seek.disabled || behind<1;
@@ -259,9 +288,15 @@ const liveTV = (() => {
     for(const event of ['timeupdate','progress','loadedmetadata','emptied','durationchange'])
       video.addEventListener(event,updateTimeline,{signal:listeners.signal});
     updateTimeline();
-    video.onclick = () => play.click();
+    video.onclick = () => (app ? mute : play).click();
     video.onplaying = () => { message(''); refresh(); };
-    video.onpause = ()=>{auto.stop();stopRecording?.();refresh();};
+    video.onpause = ()=>{
+      auto.stop();
+      if(app && stopRecording && !failed && !closed && !video.ended && video.readyState>=2){
+        video.play().catch(()=>message('Efir uzildi. Jonli efirga qayting.'));
+      }else if(!app)stopRecording?.();
+      updateTimeline();refresh();
+    };
     video.onended=()=>stopRecording?.();
     video.onwaiting = () => { if (!failed) message('Efir yuklanmoqda…'); };
     video.onerror = error;
@@ -331,7 +366,7 @@ const liveTV = (() => {
     },opts);
     panel.addEventListener('pointerdown',e=>{
       keyboard=false;held=desk.contains(e.target);
-      wakeTap=(channelsPanel.matches(':popover-open') && e.target.closest('.movie-stage')) || (e.pointerType!=='mouse' && panel.classList.contains('movie-idle'));
+      wakeTap=(channelsPanel.matches(':popover-open') && e.target.closest('.movie-stage')) || (!app && e.pointerType!=='mouse' && panel.classList.contains('movie-idle'));
       cancelLongPress();
       if (expanded() && menu.hidden && e.isPrimary && e.button===0 &&
           (e.pointerType==='touch' || e.pointerType==='pen') && e.target.closest('.movie-stage')) {
@@ -369,7 +404,7 @@ const liveTV = (() => {
     backdrop.addEventListener('pointerdown',e=>e.preventDefault(),opts);
     backdrop.addEventListener('click',()=>closeContext(true),opts);
     view.append(backdrop,menu);
-    const controls={play,record,cc}, channelButton=get('[data-tv-channels]'), picker=menu.querySelector('[data-channel-menu]');
+    const controls={play:app?mute:play,record,cc}, channelButton=get('[data-tv-channels]'), picker=menu.querySelector('[data-channel-menu]');
     const channelsPanel=document.createElement('section');
     channelsPanel.id='tv-channels-panel'; channelsPanel.popover='manual';
     channelsPanel.setAttribute('role','dialog'); channelsPanel.setAttribute('aria-label','Telekanallar');
@@ -536,7 +571,7 @@ const liveTV = (() => {
       if(menu.hidden)return;
       for(const b of menu.querySelectorAll('[data-command]')){
         const k=b.dataset.command,source=controls[k],on=source.getAttribute('aria-pressed')==='true';
-        b.textContent=k==='play'?(failed?'↻  Qayta ulanish':video.paused?'▶  Davom ettirish':'Ⅱ  Efirni to‘xtatish'):
+        b.textContent=k==='play'?(app?mute.title:failed?'↻  Qayta ulanish':video.paused?'▶  Davom ettirish':'Ⅱ  Efirni to‘xtatish'):
           k==='record'?'●  '+record.textContent:on?'CC  Subtitrni o‘chirish':'CC  Subtitrni yoqish';
         b.disabled=source.disabled;
         if(k!=='play')b.setAttribute('aria-pressed',String(on));
@@ -608,16 +643,47 @@ const liveTV = (() => {
     for(const name of ['play','mute','cc','full'])get('#tv-'+name).setAttribute('data-tv-'+name,'');
     panel.addEventListener('keydown',e=>{
       if(e.altKey || e.ctrlKey || e.metaKey || e.target.closest('button,select,input') || !menu.hidden || channelsPanel.matches(':popover-open'))return;
-      const action={' ':play,k:play,m:mute,c:cc,f:full,ArrowLeft:back,ArrowRight:forward}[e.key.length===1?e.key.toLowerCase():e.key];
+      const action={' ':app?mute:play,k:app?mute:play,m:mute,c:cc,f:full,ArrowLeft:back,ArrowRight:forward}[e.key.length===1?e.key.toLowerCase():e.key];
       if(action){e.preventDefault();e.stopPropagation();action.click();}
     },opts);
+    if(app){
+      const strip=document.createElement('div');
+      strip.className='tv-mini-tools';
+      strip.innerHTML='<button aria-label="Oynani surish"><i data-lucide="grip-horizontal"></i></button><button aria-label="Yozishni tugatish"><i data-lucide="square"></i></button><button aria-label="TVga qaytish"><i data-lucide="maximize-2"></i></button>';
+      const [grip,stop,restore]=strip.children;
+      stop.onclick=()=>record.click();
+      restore.onclick=()=>{
+        if(!document.querySelector('#movie-view'))window.androidNavigate('movie');
+        else document.querySelector('[data-media="tv"][aria-pressed="false"]')?.click();
+      };
+      grip.onpointerdown=e=>{
+        const box=panel.getBoundingClientRect(),dx=e.clientX-box.x,dy=e.clientY-box.y;
+        grip.setPointerCapture(e.pointerId);
+        grip.onpointermove=p=>{
+          panel.style.setProperty('--mini-x',(p.clientX-dx)+'px');
+          panel.style.setProperty('--mini-y',(p.clientY-dy)+'px');
+        };
+        grip.onlostpointercapture=()=>grip.onpointermove=null;
+      };
+      panel.append(strip);
+    }
     window.lucide?.createIcons({root:panel});
     start();
-    return () => {
+    function leave(){
+      if(!app || !stopRecording){destroy();return;}
+      if(expanded())full.click();
+      if(channelsPanel.matches(':popover-open'))channelsPanel.hidePopover();
+      closeContext();
+      floating={panel,leave};
+      panel.classList.add('tv-mini');
+      move(panel,document.body);
+    }
+    return leave;
+    function destroy(){
       closed = true; stopRecording?.(); revision++; listeners.abort(); useTrack(null);
       video.onplaying = video.onpause = video.onerror = video.onwaiting = null;
       engine?.destroy(); video.pause(); video.removeAttribute('src'); video.load();
     };
   }
-  return {mount,settings};
+  return {mount,settings,isFloating:()=>!!floating};
 })();

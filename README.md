@@ -38,6 +38,15 @@ Dars fayli 8 MB gacha bo‘lishi mumkin. Bitta dars, darslar ro‘yxati yoki `{"
 
 > Kompyuter o‘chiq bo‘lsa, kartalar va dars importi ishlaydi. Jonli TV uchun internet kerak. Movie va ovozdan avtomatik subtitr olish uchun kompyuter ham ishlashi kerak. Server saqlaganini tasdiqlagach, yozuvning vaqtinchalik nusxasi telefondan olib tashlanadi. Android fondagi yuborishni kechiktirishi mumkin. Ilovani ochish navbatni yana tekshiradi.
 
+### Android’da jonli TV
+
+Ekranga tegish ovozni o‘chiradi yoki yoqadi. **Jonli efirga qaytish** tugmasi orqaga surilgan efirni joriy nuqtaga olib keladi. Yozish vaqtida tezlik va vaqt bo‘ylab surish vaqtincha qulflanadi.
+
+- Yozuv telefonning ovoz balandligidan mustaqil. Ilova kanaldan kelgan video va audioga mavjud subtitrlarni qo‘shadi. Tasvirni qayta kodlamaslik uchun yozuv joriy efir bo‘lagining boshidan boshlanadi. Tugma bosilishidan oldingi bir necha soniya ham kirishi mumkin.
+- Yozayotgan paytda boshqa tabga o‘tsangiz, kichik oynani tutqichidan surishingiz, **⤢** orqali qaytishingiz yoki **■** bilan yozishni tugatishingiz mumkin.
+- Telefonning bosh ekraniga yoki boshqa ilovaga o‘tsangiz, Android efirni **Picture-in-Picture** oynasida davom ettiradi. Buning uchun Android sozlamalarida Deutsch B1 ilovasiga shu ruxsatni bering. Oynani yopish yozishni tugatadi.
+- Kanal almashishi yoki efir uzilishi yozuvni tugatishi mumkin. Ilova majburan yopilsa, qayta ochilganda telefonda saqlangan qismlar yuboriladi.
+
 ### Birinchi ulanish
 
 1. Kompyuterda yuqoridagi **Wi-Fi → Telefon ulash** tugmasini bosing.

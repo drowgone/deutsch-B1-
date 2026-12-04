@@ -26,3 +26,28 @@
 .dark #android-library [data-wifi] { background:#334155; color:#f8fafc }
 :has(.movie-expanded) { transform:none !important; filter:none !important; contain:none !important; container-type:normal !important; clip-path:none !important; will-change:auto !important }
 :is(#movie-screen,.tv-console).movie-expanded { margin:0 !important; width:100dvw; height:100dvh }
+.tv-mini-tools { display:none }
+.tv-console.tv-mini {
+  --mini-w:min(52vw,224px);
+  position:fixed; z-index:10010; margin:0;
+  width:var(--mini-w);height:calc(var(--mini-w) * .5625);
+  left:clamp(6px,var(--mini-x,100vw),calc(100vw - var(--mini-w) - 10px));
+  top:clamp(6px,var(--mini-y,100dvh),calc(100dvh - var(--mini-w) * .5625 - 12px));
+  box-shadow:0 8px 30px #02061766; border:1px solid #94a3b8; border-radius:15px; overflow:hidden;
+}
+.tv-mini .tv-mini-tools { display:flex; position:absolute; bottom:3px; right:4px; gap:3px; z-index:6; }
+.tv-mini-tools button { display:grid; place-items:center; width:32px; height:30px; border-radius:10px; background:#0f172acc; color:white }
+.tv-mini-tools button:first-child { touch-action:none }
+.tv-mini-tools button:nth-child(2) { color:#ff7373 }
+.tv-mini-tools svg { width:15px;height:15px }
+.tv-silent .movie-stage::after { content:'🔇'; position:absolute; top:8px;right:8px;pointer-events:none;background:#0f172acc; border-radius:9px; padding:3px 6px; font-size:14px }
+.tv-pip :has(.tv-console) { transform:none!important; filter:none!important; contain:none!important; container-type:normal!important; clip-path:none!important;will-change:auto!important; visibility:visible!important }
+.tv-pip .tv-console { position:fixed!important; inset:0!important; width:100vw!important; height:100dvh!important; margin:0!important; border:0!important; border-radius:0!important; z-index:100000!important; }
+:is(.tv-mini,.tv-pip .tv-console) :is(.tv-channel,.movie-desk,.movie-caption,.tv-context,.tv-context-backdrop),
+.tv-pip .tv-mini-tools { display:none!important }
+:is(.tv-mini,.tv-pip .tv-console) :is(.media-full-view,.movie-stage,video) {
+  position:absolute!important; inset:0!important; width:100%!important; height:100%!important;
+  border-radius:0!important; margin:0!important; transform:none!important; object-fit:contain!important; max-height:none!important
+}
+:is(.tv-mini,.tv-pip .tv-console) .tv-record-badge { top:4px;left:4px;font-size:9px; }
+@media(prefers-reduced-motion:no-preference){.tv-mini{animation:libraryOpen .24s ease-out}}
