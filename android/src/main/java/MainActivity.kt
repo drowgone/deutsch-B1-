@@ -181,11 +181,12 @@ class MainActivity : Activity() {
                             theme()
                         }
                     }
+                    "voices" -> web.post { voicePicker() }
                     "stop" -> speech?.stop()
                     "speak" -> {
                         val id = data.getInt("id").toString()
                         speech?.setSpeechRate(data.optDouble("rate", 1.0).toFloat())
-                        if (speech?.speak(data.getString("text"), TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS)
+                        if (!chooseVoice() || speech?.speak(data.getString("text"), TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS)
                             speechEvent(id, "error")
                     }
                 }
@@ -222,7 +223,7 @@ class MainActivity : Activity() {
             }
         }
         speech = TextToSpeech(this) { status ->
-            if (status == TextToSpeech.SUCCESS) speech?.language = Locale.GERMANY
+            if (status == TextToSpeech.SUCCESS) { refreshVoices(); chooseVoice() }
         }
         speech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String) = speechEvent(id, "start")
@@ -234,6 +235,73 @@ class MainActivity : Activity() {
             registerReceiver(pipReceiver, IntentFilter(pipAction), Context.RECEIVER_NOT_EXPORTED)
         else registerReceiver(pipReceiver, IntentFilter(pipAction))
         web.loadUrl(origin)
+    }
+
+    private val voicePrefs by lazy { getSharedPreferences("narration", MODE_PRIVATE) }
+    private var voices = emptyList<android.speech.tts.Voice>()
+
+    private fun refreshVoices() {
+        voices = speech?.voices.orEmpty().filter {
+            it.locale.language == "de" && it.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
+        }.sortedWith(compareBy<android.speech.tts.Voice> { it.isNetworkConnectionRequired }
+            .thenByDescending { it.locale.country == "DE" }
+            .thenByDescending { it.quality }
+            .thenByDescending { it.name.contains("-nfh-") }
+            .thenBy { it.name.endsWith("-language") }.thenBy { it.name })
+    }
+
+    private fun chooseVoice(name: String? = voicePrefs.getString("voice", null)): Boolean {
+        val engine = speech ?: return false
+        if (voices.isEmpty()) refreshVoices()
+        val chosen = voices.find { it.name == name }
+        val cm = getSystemService(android.net.ConnectivityManager::class.java)
+        val online = cm.getNetworkCapabilities(cm.activeNetwork)
+            ?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        val options = listOfNotNull(chosen?.takeIf { !it.isNetworkConnectionRequired || online }) +
+            voices.filterNot { it.isNetworkConnectionRequired }
+        engine.setPitch(1f)
+        return options.any { engine.voice?.name == it.name || engine.setVoice(it) == TextToSpeech.SUCCESS }
+    }
+
+    private fun voicePicker() {
+        val engine = speech ?: return
+        refreshVoices()
+        val list = voices
+        var selected = list.indexOfFirst { it.name == voicePrefs.getString("voice", null) }
+        if (selected < 0) selected = list.indexOfFirst { !it.isNetworkConnectionRequired }
+        val names = list.mapIndexed { index, voice ->
+            val mode = if (voice.isNetworkConnectionRequired) "Onlayn" else "Oflayn"
+            val label = Regex("-x-([a-z]+)-").find(voice.name)?.groupValues?.get(1)?.uppercase()
+                ?: if (voice.name.endsWith("-language")) "Standart" else "Ovoz ${index+1}"
+            "$mode · $label"
+        }.toTypedArray()
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setCustomTitle(android.widget.TextView(this).apply {
+                text = if(list.isEmpty()) "Nemischa ovoz o‘rnating" else
+                    "Ovozni bosib tinglang\nOnlayn ovoz matnni nutq xizmatiga yuboradi."
+                textSize = 16f
+                val pad = (18 * resources.displayMetrics.density).toInt()
+                setPadding(pad,pad,pad,pad)
+            })
+            .setSingleChoiceItems(names, selected) { _, i ->
+                selected = i
+                engine.stop()
+                if (chooseVoice(list[i].name) && engine.voice?.name == list[i].name) {
+                    engine.setSpeechRate(1f)
+                    engine.speak("Guten Morgen! Heute lerne ich Deutsch. Das Haus ist schön.",
+                        TextToSpeech.QUEUE_FLUSH, null, "-1")
+                } else android.widget.Toast.makeText(this,"Ovoz hozir mavjud emas.",android.widget.Toast.LENGTH_SHORT).show()
+            }
+            .setPositiveButton("Saqlash") { _, _ ->
+                list.getOrNull(selected)?.let { voicePrefs.edit().putString("voice", it.name).apply() }
+            }
+            .setNegativeButton("Bekor", null)
+            .setNeutralButton("O‘rnatish") { _, _ ->
+                runCatching { startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).setPackage(engine.defaultEngine)) }
+            }.create()
+        dialog.setOnDismissListener { engine.stop(); chooseVoice() }
+        dialog.show()
+
     }
 
     private fun speechEvent(id: String, event: String, offset: Int = 0) {

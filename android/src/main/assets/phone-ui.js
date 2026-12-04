@@ -19,6 +19,7 @@
       <button data-nav="dashboard" class="phone-logo" aria-label="Bosh sahifa">DE</button>
       <strong></strong>
       <button data-search aria-label="Qidiruv">${icon('search')}</button>
+      <button data-voices aria-label="Nemischa ovozni tanlash">${icon('audio-lines')}</button>
       <button data-theme aria-label="Rang rejimi">${icon('sun-moon')}</button>
       <button data-add aria-label="Dars qo‘shish">${icon('plus')}</button>`);
     top.id='phone-header';
@@ -34,6 +35,10 @@
     document.body.append(bottom);
     top.querySelector('strong').after(document.getElementById('focus-timer-dock'));
     top.querySelector('[data-search]').onclick=()=>document.getElementById('global-search-btn').click();
+    top.querySelector('[data-voices]').onclick=()=>{
+      stopGermanSpeech();
+      prompt('deutsch-android','{"action":"voices"}');
+    };
     top.querySelector('[data-theme]').onclick=()=>themeToggle.click();
     top.querySelector('[data-add]').onclick=()=>state.activeTab==='vocab'
       ? document.querySelector('#app-root [data-action=open-add-word]').click():androidLibrary();
