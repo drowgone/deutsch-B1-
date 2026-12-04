@@ -155,10 +155,11 @@ const profileSync = (() => {
     if (!ready || polling || document.hidden || replacingProfile) return;
     polling = true;
     try {
+      studyStats.flush();
       if (!await flush()) throw Error();
       const checkpoint = baseline.state;
       const result = await request({}, "?library=" + revision);
-      window.androidLinkStatus?.(true);
+
       if (!result.library || !result.revision || pending || flight || replacingProfile) return;
       const keys = Object.keys(result.library);
       const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
@@ -166,20 +167,21 @@ const profileSync = (() => {
       if (keys.some(k => !same(checkpoint?.[k],state[k]) || !same(baseline.state?.[k],state[k]))) return;
       if (keys.some(k => !same(state[k],result.library[k]))) {
         const before = new Set(getAllWords().map(w => w.id));
-        const contentChanged = keys.some(k => k !== 'themeMode' && !same(state[k],result.library[k]));
+        const contentChanged = keys.some(k => !['themeMode','studyStats'].includes(k) && !same(state[k],result.library[k]));
         Object.assign(state,result.library);
         applyTheme();
         baseline = {...baseline,state:{...baseline.state,...jsonCopy(result.library)}};
         view = {...view,state:{...view.state,...jsonCopy(result.library)}};
         persistImportRecovery(state);
         saveJournal({baseline});
+        if (state.activeTab==="dashboard") { studyStats.refresh(); refreshStudyChart(); }
         if (!contentChanged) { revision = result.revision; return; }
         reconcileLibrary(before);
         if (state.activeTab !== 'movie') render({keepScroll:true});
         showToast('Darslar va lug‘at yangilandi.');
       }
       revision = result.revision;
-    } catch { window.androidLinkStatus?.(false); }
+    } catch { /* Retry at the next poll. */ }
     finally { polling = false; }
   }
   if (available) {

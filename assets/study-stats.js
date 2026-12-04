@@ -6,6 +6,8 @@ const studyStats = (() => {
     flashcards:"Fleshkartalar", articles:"Artikllar", match:"Juftlik topish", spell:"Yozib yodlash",
     quiz:"Tezkor test", srs:"SRS takrorlash", builder:"Gap konstruktori"
   };
+  const phoneId=window.androidBase ? (localStorage.phoneStudyId ||= crypto.randomUUID()) : '';
+  const phoneTabs={practice:'Kartalar',movie:'Media',dashboard:'Dashboard'};
   const idleMs = 60_000;
   let started = false, lastInput = -Infinity, lastTick = 0, eligibleUntil = 0, section = "", dirty = false;
   let savedAt = 0, selectedDay = "", selectedMonth = "";
@@ -26,7 +28,7 @@ const studyStats = (() => {
     return state.activeTab;
   }
   function mediaPlaying() {
-    const player = document.querySelector("#movie-screen video");
+    const player = document.querySelector("#movie-screen video, .tv-console .movie-stage video");
     return !!(player && !player.paused && !player.seeking && player.readyState >= 3)
       || !!(activeSpeechSession && !activeSpeechSession.paused && window.speechSynthesis?.speaking)
       || !!ui.speakRunning;
@@ -45,7 +47,7 @@ const studyStats = (() => {
       }
     }
     lastTick = now;
-    const next = origin();
+    const next = phoneId ? "phone:"+state.activeTab+":"+phoneId : origin();
     section = document.getElementById("focus-rest")?.open || next === "dashboard" ? "" : next;
     eligibleUntil = document.visibilityState === "visible" && document.hasFocus()
       ? mediaPlaying() ? now + 2500 : lastInput + idleMs : 0;
@@ -284,6 +286,15 @@ const studyStats = (() => {
       for (const prop of Object.keys(sum)) sum[prop] += day[prop];
       return sum;
     },{ms:0,correct:0,wrong:0,done:0});
+    const phoneTimes = new Map();
+    let phoneTotal=0;
+    for(const [key,row] of sections){
+      if(!key.startsWith('phone:'))continue;
+      const tab=key.split(':')[1];
+      phoneTimes.set(tab,(phoneTimes.get(tab)||0)+row.ms);
+      phoneTotal+=row.ms;
+      sections.delete(key);
+    }
     const records = [...sections.entries()].sort(([,a],[,b])=>b.ms-a.ms);
     const old = dates.reduce((sum,d)=>({words:sum.words+(Number(state.activityLog?.[d]?.words)||0),exercises:sum.exercises+(Number(state.activityLog?.[d]?.exercises)||0)}),{words:0,exercises:0});
     const hasData = records.length || old?.words || old?.exercises;
@@ -301,12 +312,16 @@ const studyStats = (() => {
         <div><dt>Aniqlik</dt><dd>${accuracy}</dd></div>
         <div><dt>Bahosiz amallar</dt><dd>${total.done}</dd></div>
       </dl>
+      <details class="phone-study" ${document.querySelector('.phone-study')?.open ? 'open' : ''}>
+        <summary>Telefon ilovasi <b>${duration(phoneTotal)}</b></summary>
+        ${Object.entries(phoneTabs).map(([id,label])=>`<div>${label}<b>${duration(phoneTimes.get(id)||0)}</b></div>`).join('')}
+      </details>
       ${hasData ? `<div id="study-breakdown" class="study-breakdown" role="region"
         aria-label="Bo‘limlar bo‘yicha statistika" tabindex="0" data-study-scroll>
         ${records.map(([key,row])=>`<div class="study-record"><strong>${esc(labels[key] || key)}</strong><span>${duration(row.ms)}</span>
           <span>${row.correct} to‘g‘ri · ${row.wrong} xato${row.done ? ` · ${row.done} baholanmagan` : ""}</span></div>`).join("")}
         ${!records.length && old ? `<p>Avvalgi qaydlar · ${Number(old.words) || 0} so‘z, ${Number(old.exercises) || 0} mashq</p>` : ""}
-      </div>` : ('<p class="study-empty">' + (monthly ? 'Bu oy uchun bo‘limlar bo‘yicha faollik qayd etilmagan.' : weekly ? 'Bu 7 kun uchun faollik qayd etilmagan.' : 'Bu kun uchun bo‘limlar bo‘yicha faollik qayd etilmagan.') + '</p>')}</div>`;
+      </div>` : phoneTotal ? '' : ('<p class="study-empty">' + (monthly ? 'Bu oy uchun bo‘limlar bo‘yicha faollik qayd etilmagan.' : weekly ? 'Bu 7 kun uchun faollik qayd etilmagan.' : 'Bu kun uchun bo‘limlar bo‘yicha faollik qayd etilmagan.') + '</p>')}</div>`;
   }
   function monthSummary() {
     const dates = [...new Set([...Object.keys(state.activityLog || {}),...Object.keys(state.studyStats || {})])]
@@ -385,7 +400,7 @@ const studyStats = (() => {
       day.dataset.marked = data.ms > 0 || active(day.dataset.date);
       day.title = dateLabel(day.dataset.date) + " · " + duration(data.ms);
     }
-    if (periodDates().includes(getLocalTodayStr())) {
+    if (selectedDay) {
       const current = document.querySelector("#study-detail .study-detail-data");
       const fresh = document.createElement("template");
       fresh.innerHTML = detail(selectedDay);
@@ -495,5 +510,5 @@ const studyStats = (() => {
     const arrow=action==="study-month" && document.querySelector(`[data-action="study-month"][data-step="${Number(options.step)}"]:enabled`);
     (arrow || document.querySelector('[data-action="study-day"][aria-pressed="true"]'))?.focus({preventScroll:true});
   }
-  return {chartCard,refreshTrend,comparison,periodDates,start,tick,record,active,streaks,totals,render,select,refresh,refreshPomodoro,observeCalendarHeight};
+  return {flush,chartCard,refreshTrend,comparison,periodDates,start,tick,record,active,streaks,totals,render,select,refresh,refreshPomodoro,observeCalendarHeight};
 })();

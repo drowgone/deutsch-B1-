@@ -36,7 +36,7 @@ def load_profile():
 
 
 def library(profile, revision):
-    keys = ("customLessons", "customWords", "wordAnnotations", "themeMode", "customReadingTexts", "customGoetheTasks")
+    keys = ("studyStats", "customLessons", "customWords", "wordAnnotations", "themeMode", "customReadingTexts", "customGoetheTasks")
     state = profile.get("state", {})
     data = {k: state[k] for k in keys if k in state}
     digest = hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()
@@ -72,6 +72,10 @@ def merge(before, value, current, path, initial):
         return current
     if current is MISSING or current == before:
         return value
+
+    if (len(path) == 5 and path[:2] == ["state", "studyStats"] and path[3].startswith("phone:")
+            and path[4] == "ms" and isinstance(current, int) and isinstance(value, int)):
+        return max(current, value)
 
     counter = path[:2] in (["state", "studyStats"], ["state", "activityLog"])
     if counter and path[-1] in {"ms", "correct", "wrong", "done", "words", "exercises"}:

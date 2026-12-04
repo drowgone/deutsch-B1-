@@ -13,3 +13,11 @@
 .dark #wifi-dialog { color:#f1f5f9; background:#1e293b; border-color:#475569 }
 .dark #wifi-dialog section button { color:#fda4af }
 @media(prefers-reduced-motion:no-preference){ #wifi-dialog[open] { animation:wifiEnter .28s ease-out } @keyframes wifiEnter { from { opacity:0; transform:translateY(8px) } } }
+[data-connection] svg { width:19px;height:19px; transition:color .2s; }
+[data-connection=connected] svg { color:#16a34a!important;filter:drop-shadow(0 0 3px #16a34a55); }
+[data-connection=waiting] svg { color:#d99500!important;filter:drop-shadow(0 0 3px #eab30855); }
+[data-connection=offline] svg { color:var(--text-muted)!important;opacity:.65; }
+.phone-study { margin:.45rem 0;padding:.52rem .65rem;border:1px solid var(--border-color);border-radius:.7rem;background:var(--bg-subtle);font-size:.82rem; }
+.phone-study summary { cursor:pointer;font-weight:700; }
+.phone-study b { float:right;font-variant-numeric:tabular-nums; }
+.phone-study div { padding:.3rem 0 0 1rem; }

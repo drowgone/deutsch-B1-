@@ -14,7 +14,7 @@ function openWifi(){
   document.body.append(panel);
   const q=s=>panel.querySelector(s), btn=q('[data-action-wifi]'), info=q('[data-info]'), status=q('[role=status]'), code=q('[data-code]');
   let action=phone?'search':'open',current,timer,windowOpen=false,busy=false,deviceList='';
-  info.textContent=phone?'Kompyuterda Wi-Fi → Telefon ulashni bosing. Ikkala qurilma bir tarmoqda bo‘lsin.':'Kompyuter va telefonni bir Wi-Fi tarmog‘iga ulang.';
+  info.textContent=phone?'Kompyuterda Wi-Fi → Telefon ulashni bosing. Ikkala qurilma bir tarmoqda bo‘lsin.':'Kompyuter va telefonni bir Wi-Fi tarmog‘iga yoki telefon hotspotiga ulang.';
   q('details').hidden=!phone;
   btn.textContent=phone?'Kompyuterni topish':'Telefon ulash';
   const api=async data=>{
@@ -46,7 +46,7 @@ function openWifi(){
           current=r;action='confirm';compare(r.code);q('details').hidden=true;
           status.textContent='Kompyuter · '+r.ip;
         }else{
-          panel.close();showToast('Wi-Fi ulandi.','success');profileSync.libraryPoll();
+          panel.close();showToast('Wi-Fi ulandi.','success');checkLink();profileSync.libraryPoll();
         }
         return;
       }
@@ -57,8 +57,8 @@ function openWifi(){
       if(current)compare(current.code);
       else{
         btn.textContent=windowOpen?'Bekor qilish':'Telefon ulash';
-        info.textContent=windowOpen?'Telefonda ＋ → Wi-Fi orqali ulash → Kompyuterni topish tugmasini bosing.':
-          'Kompyuter va telefonni bir Wi-Fi tarmog‘iga ulang.';
+        info.textContent=windowOpen?'Telefonda Wi-Fi belgisi → Kompyuterni topish tugmasini bosing.':
+          'Kompyuter va telefonni bir Wi-Fi tarmog‘iga yoki telefon hotspotiga ulang.';
       }
       status.textContent=windowOpen?[current?.name||'Telefon kutilmoqda',r.ip,r.seconds+' s'].join(' · '):
         task==='approve'?'Ruxsat berildi. Telefonda ham tasdiqlang.':task==='revoke'?'Ruxsat bekor qilindi.':'';
@@ -90,6 +90,50 @@ function openWifi(){
     panel.remove();
   };
   panel.showModal();
-  if(!phone)run('status');
+  run(phone?'search':'status');
 }
 document.querySelector('#wifi-link').onclick=openWifi;
+
+function paintLink(connected, network){
+  const status=connected?'connected':network?'waiting':'offline';
+  const peer=window.androidBase?'Kompyuter':'Telefon';
+  const label=connected?peer+' ulangan':network?peer+' kutilmoqda':'Wi-Fi aloqasi yo‘q';
+  document.querySelectorAll('#wifi-link,[data-wifi],[data-link-indicator]').forEach(button=>{
+    button.dataset.connection=status;
+    button.title=label;
+    button.setAttribute('aria-label','Wi-Fi orqali ulash · '+label);
+  });
+  document.querySelectorAll('[data-link-description]').forEach(el=>el.textContent=label);
+}
+let checkingLink=false;
+async function checkLink(){
+  if(document.hidden || checkingLink)return;
+  checkingLink=true;
+  let network=false,connected=false;
+  try{
+    const signal=AbortSignal.timeout(4500);
+    if(window.androidBase){
+      const link=JSON.parse(prompt('deutsch-android',JSON.stringify({action:'library'})));
+      network=link.wifi;
+      if(network && link.paired){
+        const response=await fetch(androidBase+'/api/movies',{method:'HEAD',signal,cache:'no-store'});
+        connected=response.ok;
+      }
+    }else{
+      const response=await fetch('/api/pair',{method:'POST',headers:{'X-Deutsch-Profile':'1'},body:'{"action":"status"}',signal});
+      if(!response.ok)throw Error();
+      const status=await response.json();
+      network=!!status.ip && navigator.onLine;
+      connected=status.connected;
+    }
+  }catch{}
+  finally{
+    checkingLink=false;
+    paintLink(connected,network);
+    window.androidLinkStatus?.(connected);
+  }
+}
+document.addEventListener('DOMContentLoaded',checkLink);
+document.addEventListener('visibilitychange',checkLink);
+for(const event of ['online','offline'])window.addEventListener(event,checkLink);
+setInterval(checkLink,5000);

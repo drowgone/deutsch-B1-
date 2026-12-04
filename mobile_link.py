@@ -30,6 +30,7 @@ ready = threading.Event()
 expires = 0
 candidate = None
 devices = {}
+last_seen = {}
 fingerprint = ""
 
 
@@ -107,6 +108,7 @@ def desktop(req):
                 except OSError:
                     ip = ""
             reply = json.dumps(dict(seconds=max(0, int(expires-now)), devices=known, ip=ip,
+                                    connected=any(now-last_seen.get(k, -100) < 15 for k in known),
                                     candidate=candidate if now < expires else None)).encode()
         req.send_response(200)
         req.send_header("Cache-Control", "no-store")
@@ -187,6 +189,9 @@ def listen(handler, desktop_port):
             if (not authorized(self.headers.get("X-Deutsch-Link", ""))
                     or not ALLOWED.fullmatch(path) or ".." in path):
                 return self.send_error(403)
+            identity = hashlib.sha256(self.headers["X-Deutsch-Link"].encode()).hexdigest()
+            with lock:
+                last_seen[identity if identity in devices else "legacy"] = time.monotonic()
             host = f"127.0.0.1:{desktop_port}"
             del self.headers["Host"], self.headers["Origin"]
             self.headers["Host"] = host

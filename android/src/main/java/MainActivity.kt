@@ -34,8 +34,6 @@ class MainActivity : Activity() {
     private val origin = "http://127.0.0.1:8743/"
     private lateinit var web: WebView
     private lateinit var layout: LinearLayout
-    private lateinit var bar: LinearLayout
-    private val tabs = linkedMapOf<String, TextView>()
     private val link by lazy { LibraryLink.get(this) }
     private var immersive = false
     private var recording = false
@@ -48,8 +46,6 @@ class MainActivity : Activity() {
                 "document.querySelector('#tv-mute')?.click()" else "androidStopTV()", null)
         }
     }
-    private lateinit var palette: TextView
-    private lateinit var library: TextView
     private var fullscreen: View? = null
     private var fileResult: ValueCallback<Array<Uri>>? = null
     private var speech: TextToSpeech? = null
@@ -62,48 +58,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         setContentView(layout)
-        bar = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), 0, dp(12), 0)
-        }
-        layout.addView(bar, -1, dp(56))
-        bar.addView(ImageView(this).apply {
-            setImageResource(R.drawable.brand)
-            background = rounded(Color.BLACK)
-            clipToOutline = true
-            contentDescription = "Deutsch B1"
-        }, dp(36), dp(36))
-        for ((id, title) in mapOf("practice" to "Kartalar", "movie" to "Media")) {
-            val tab = TextView(this).apply {
-                text = title
-                gravity = Gravity.CENTER
-                textSize = 14f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                isFocusable = true
-                setOnClickListener { web.evaluateJavascript("window.androidNavigate?.('$id')", null) }
-            }
-            tabs[id] = tab
-            bar.addView(tab, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(8) })
-        }
-        palette = TextView(this).apply {
-            gravity = Gravity.CENTER
-            textSize = 20f
-            text = "◐"
-            contentDescription = "Rang rejimi"
-            isFocusable = true
-            setOnClickListener { web.evaluateJavascript("document.querySelector('#theme-toggle-btn').click()", null) }
-        }
-        bar.addView(palette, LinearLayout.LayoutParams(dp(38), dp(40)).apply { leftMargin = dp(6) })
-        library = TextView(this).apply {
-            text = "＋"
-            gravity = Gravity.CENTER
-            textSize = 21f
-            contentDescription = "JSON dars qo‘shish va Wi-Fi holati"
-            isFocusable = true
-            setOnClickListener { web.evaluateJavascript("window.androidLibrary?.()", null) }
-        }
-        bar.addView(library, LinearLayout.LayoutParams(dp(40), dp(40)).apply { leftMargin = dp(8) })
-        theme("practice")
+        theme()
         WebView.setWebContentsDebuggingEnabled(applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
         web = WebView(this)
         layout.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -151,25 +106,12 @@ class MainActivity : Activity() {
                 when (data.optString("action")) {
                     "library" -> {
                         val status = JSONObject(link.status())
-                        val busy = status.optInt("profiles") + status.optInt("clips") > 0
-                        val connected = data.optBoolean("online")
-                        library.setTextColor(Color.parseColor(when {
-                            busy -> if (dark) "#fbbf24" else "#92400e"
-                            connected -> if (dark) "#34d399" else "#047857"
-                            else -> if (dark) "#cbd5e1" else "#475569"
-                        }))
                         result.confirm(status.toString())
                         return true
                     }
                     "view" -> {
                         dark = data.optBoolean("dark")
-                        theme(data.optString("tab"))
-                        palette.text = when(data.optString("mode")) {
-                            "light" -> "☼"
-                            "dark" -> "☾"
-                            else -> "◐"
-                        }
-                        palette.contentDescription = data.optString("title")
+                        theme()
                     }
                     "recording" -> {
                         recording = data.optBoolean("active")
@@ -184,13 +126,12 @@ class MainActivity : Activity() {
                     }
                     "immersive" -> {
                         immersive = data.optBoolean("active")
-                        bar.visibility = if (immersive) View.GONE else View.VISIBLE
                         if (immersive) {
                             window.decorView.systemUiVisibility = 5894
                             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                         } else {
                             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                            theme("movie")
+                            theme()
                         }
                     }
                     "stop" -> speech?.stop()
@@ -218,7 +159,7 @@ class MainActivity : Activity() {
                 fullscreen = null
                 layout.visibility = View.VISIBLE
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                theme("movie")
+                theme()
             }
 
             override fun onShowFileChooser(v: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
@@ -247,24 +188,12 @@ class MainActivity : Activity() {
         web.post { if (!isDestroyed) web.evaluateJavascript("androidSpeech($id,'$event',$offset)", null) }
     }
 
-    private fun rounded(color: Int) = GradientDrawable().apply { cornerRadius = dp(11).toFloat(); setColor(color) }
-    private fun theme(selected: String) {
-        val ink = Color.parseColor("#0f172a")
+    private fun theme() {
         val surface = if (dark) Color.parseColor("#111827") else Color.WHITE
-        palette.setTextColor(if (dark) Color.WHITE else ink)
-        palette.background = rounded(Color.parseColor(if (dark) "#1e293b" else "#f1f5f9"))
-        library.background = rounded(Color.parseColor(if (dark) "#1e293b" else "#f1f5f9"))
-        bar.setBackgroundColor(surface)
         window.statusBarColor = surface
         window.navigationBarColor = surface
         if (fullscreen == null && !immersive) window.decorView.systemUiVisibility = if (dark) 0 else
             View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-        tabs.forEach { (key, tab) ->
-            tab.isSelected = key == selected
-            tab.background = rounded(if (tab.isSelected) Color.parseColor("#fbbf24") else
-                Color.parseColor(if (dark) "#1e293b" else "#f1f5f9"))
-            tab.setTextColor(if (dark && !tab.isSelected) Color.WHITE else ink)
-        }
     }
 
     private fun systemDark() =
@@ -313,7 +242,6 @@ class MainActivity : Activity() {
 
     override fun onPictureInPictureModeChanged(active: Boolean, config: Configuration) {
         super.onPictureInPictureModeChanged(active, config)
-        bar.visibility = if (active || immersive) View.GONE else View.VISIBLE
         web.evaluateJavascript("window.androidPip?.($active)", null)
     }
 

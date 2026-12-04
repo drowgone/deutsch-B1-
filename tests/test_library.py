@@ -24,13 +24,21 @@ class LibraryTests(unittest.TestCase):
             self.assertEqual(b["readingText"]["id"], "rt_day_26")
             self.assertEqual(b["words"][0]["id"], "house")
 
-    def test_library_ignores_timer_and_statistics(self):
+    def test_library_syncs_statistics_but_ignores_timer(self):
         data = {"state": {"customWords": [], "studyStats": {}}}
         rev = profile.library(data, "")["revision"]
-        data["state"]["studyStats"]["ms"] = 3000
+        data["state"]["timer"] = 3000
         self.assertEqual(profile.library(data, rev), {"revision": rev})
         data["state"]["customWords"].append({"de": "Haus"})
-        self.assertEqual(list(profile.library(data, rev)["library"]), ["customWords"])
+        self.assertEqual(set(profile.library(data, rev)["library"]), {"customWords", "studyStats"})
+        rev = profile.library(data, "")["revision"]
+        data["state"]["studyStats"]["2026-12-04"] = {"phone:practice:one": {"ms": 3000}}
+        self.assertNotEqual(profile.library(data, rev)["revision"], rev)
+
+    def test_phone_retry_does_not_duplicate_time(self):
+        path = ["state", "studyStats", "2026-12-04", "phone:practice:one", "ms"]
+        self.assertEqual(profile.merge(1000, 4000, 3000, path, False), 4000)
+        self.assertEqual(profile.merge(1000, 3000, 4000, path, False), 4000)
 
     def test_mobile_paths(self):
         for path in ("/api/project-backup", "/.platform-data/lan/token", "/assets/platforma.js", "/"):

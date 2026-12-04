@@ -70,7 +70,8 @@ class LibraryLink private constructor(private val context: Context) {
                 socket.broadcast = true
                 socket.soTimeout = 1300
                 repeat(3) {
-                    socket.send(DatagramPacket(bytes, bytes.size, address, 8744))
+                    if (target.isEmpty()) broadcast(socket, bytes)
+                    else socket.send(DatagramPacket(bytes, bytes.size, address, 8744))
                     val reply = DatagramPacket(ByteArray(2048),2048)
                     try { socket.receive(reply) } catch (_: SocketTimeoutException) { return@repeat }
                     if (!reply.address.isSiteLocalAddress || reply.port != 8744) return@repeat
@@ -118,9 +119,23 @@ class LibraryLink private constructor(private val context: Context) {
         uploader.scheduleWithFixedDelay({ drain() }, 0, 8, TimeUnit.SECONDS)
     }
 
+    // A tethering phone may report cellular as its default network.
+    private fun broadcasts(): List<InetAddress> = runCatching {
+        NetworkInterface.getNetworkInterfaces().toList()
+            .filter { it.isUp && Regex("^(wlan|wifi|swlan|ap|softap|wlp|br).*").matches(it.name) }
+            .flatMap { it.interfaceAddresses }
+            .filter { it.address.isSiteLocalAddress }
+            .mapNotNull { it.broadcast }.distinct()
+    }.getOrDefault(emptyList())
+
+    private fun broadcast(socket: DatagramSocket, bytes: ByteArray) {
+        for (address in broadcasts() + InetAddress.getByName("255.255.255.255"))
+            runCatching { socket.send(DatagramPacket(bytes, bytes.size, address, 8744)) }
+    }
+
     private fun wifi(): Boolean {
         val cm = context.getSystemService(ConnectivityManager::class.java)
-        return cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        return cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true || broadcasts().isNotEmpty()
     }
 
     private fun discover() {
@@ -131,7 +146,7 @@ class LibraryLink private constructor(private val context: Context) {
                 s.broadcast = true
                 s.soTimeout = 900
                 val request = ("Deutsch-B1?" + digest(checkNotNull(paired).cert.encoded)).toByteArray()
-                s.send(DatagramPacket(request, request.size, InetAddress.getByName("255.255.255.255"), 8744))
+                broadcast(s, request)
                 val reply = DatagramPacket(ByteArray(32), 32)
                 s.receive(reply)
                 if (reply.address.isSiteLocalAddress && String(reply.data, 0, reply.length) == "Deutsch-B1!")
@@ -254,7 +269,7 @@ class LibraryLink private constructor(private val context: Context) {
         }
     }
 
-    fun status() = JSONObject().put("paired",File(files,"pair.json").exists())
+    fun status() = JSONObject().put("wifi",wifi()).put("paired",File(files,"pair.json").exists())
         .put("profiles",pending.size).put("clips",drafts.size).put("error",error).toString()
 
     private fun relay(socket: Socket) {

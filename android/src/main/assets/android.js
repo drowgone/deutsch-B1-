@@ -60,7 +60,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     <div class="library-title"><h2 id="library-title">Dars qo‘shish</h2>
       <button type="button" aria-label="Yopish" data-close>×</button></div>
     <div class="library-status" role="status"></div>
-    <button type="button" data-wifi>Wi-Fi orqali ulash</button>
+    <button type="button" data-wifi aria-label="Wi-Fi orqali ulash"><i data-lucide="wifi"></i></button>
     <p>So‘zlar Kartalarga qo‘shiladi. To‘liq dars va TV yozuvlari kompyuter bilan bir Wi-Fi tarmog‘ida avtomatik yuboriladi.</p>
     <input type="file" accept=".json,application/json" hidden>
     <button type="button" data-file>JSON fayl tanlash</button>
@@ -144,4 +144,43 @@ document.addEventListener('DOMContentLoaded',()=>{
     panel.close();
     showToast('Dars telefonda saqlandi.','success');
   };
+});
+
+document.addEventListener('DOMContentLoaded',()=>{
+  const header=document.createElement('header'), drawer=document.createElement('dialog');
+  header.id='phone-header';drawer.id='phone-menu';drawer.setAttribute('aria-label','Asosiy menyu');
+  header.innerHTML='<button aria-label="Menyuni ochish" aria-controls="phone-menu"><i data-lucide="menu"></i></button><strong></strong><button data-link-indicator aria-label="Wi-Fi orqali ulash"><i data-lucide="wifi"></i></button>';
+  drawer.innerHTML='<strong>Deutsch B1</strong><button data-dismiss aria-label="Yopish">×</button><nav></nav>';
+  const nav=drawer.querySelector('nav');
+  const items=[
+    ['dashboard','Dashboard','layout-dashboard'],['practice','Kartalar','layers'],['movie','Media','monitor-play'],
+    ['library','Dars qo‘shish','plus'],['theme','Rang rejimi','sun-moon'],['wifi','Wi-Fi','wifi']
+  ];
+  for(const [id,label,icon] of items){
+    const button=document.createElement('button');
+    button.dataset.destination=id;
+    button.innerHTML='<i data-lucide="'+icon+'"></i> '+label;
+    if(id==='wifi'){button.dataset.linkIndicator='';button.innerHTML+=' <small data-link-description></small>';}
+    button.onclick=()=>{
+      drawer.close();
+      if(id==='wifi')openWifi();
+      else if(id==='theme')themeToggle.click();
+      else if(id==='library')androidLibrary();
+      else androidNavigate(id);
+    };
+    nav.append(button);
+  }
+  document.body.prepend(header);document.body.append(drawer);
+  header.firstElementChild.onclick=()=>drawer.showModal();
+  header.lastElementChild.onclick=openWifi;
+  drawer.querySelector('[data-dismiss]').onclick=()=>drawer.close();
+  drawer.onclick=e=>{if(e.target===drawer && e.clientX>drawer.getBoundingClientRect().right)drawer.close();};
+  const root=document.querySelector('#app-root');
+  function refreshTitle(){
+    const tab=root.dataset.motionView;
+    header.querySelector('strong').textContent=items.find(i=>i[0]===tab)?.[1]||'Deutsch B1';
+    for(const b of nav.children)b.setAttribute('aria-current',b.dataset.destination===tab?'page':'false');
+  }
+  new MutationObserver(refreshTitle).observe(root,{attributes:true,attributeFilter:['data-motion-view']});
+  refreshTitle();window.lucide?.createIcons();
 });

@@ -1527,7 +1527,7 @@
         rebuildFastSets();
         reconcileLibrary(new Set(old.map(w=>w.id)));
       }
-      if (window.androidNavigate) state.activeTab = localStorage.getItem('android-tab') === 'movie' ? 'movie' : 'practice';
+      if (window.androidNavigate) state.activeTab = localStorage.getItem('android-tab') || 'practice';
       if (new URLSearchParams(location.search).has('movie') && (!workspace.activeTab || performance.getEntriesByType('navigation')[0]?.type === 'navigate')) state.activeTab = 'movie';
       rebuildFastSets();
       if (workspace.backupResume) {
@@ -3514,7 +3514,7 @@
     }
 
     function render({keepScroll = false} = {}) {
-      if (window.androidNavigate && !['practice','movie'].includes(state.activeTab)) state.activeTab='practice';
+      if (window.androidNavigate && !['practice','movie','dashboard'].includes(state.activeTab)) state.activeTab='practice';
       studyStats.tick();
       capturePlace();
       clearAvatarPrank();
@@ -3534,6 +3534,7 @@
         ? [focused.selectionStart, focused.selectionEnd] : null;
       if (state.activeTab !== 'movie') moviePlayer.close();
       if (state.activeTab === 'movie') moviePlayer.mount(root);
+      else if (state.activeTab === "dashboard" && window.androidNavigate) root.innerHTML = studyStats.render()+studyStats.chartCard();
       else if (state.activeTab === "dashboard") {
         const words = getAllWords();
         root.innerHTML = renderDashboard(words);
