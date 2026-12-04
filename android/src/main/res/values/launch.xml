@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="deutsch_launch_light">#F8FAFC</color>
+    <color name="deutsch_launch_dark">#0F172A</color>
+    <color name="deutsch_launch_system">#F8FAFC</color>
+    <bool name="deutsch_launch_system_light_bars">true</bool>
+    <style name="DeutschBootLightBase" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/deutsch_launch_light</item>
+        <item name="android:statusBarColor">@color/deutsch_launch_light</item>
+        <item name="android:navigationBarColor">@color/deutsch_launch_light</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+    <style name="DeutschBootDarkBase" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/deutsch_launch_dark</item>
+        <item name="android:statusBarColor">@color/deutsch_launch_dark</item>
+        <item name="android:navigationBarColor">@color/deutsch_launch_dark</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+    <style name="DeutschBootSystemBase" parent="@style/DeutschBootLightBase">
+        <item name="android:windowBackground">@color/deutsch_launch_system</item>
+        <item name="android:statusBarColor">@color/deutsch_launch_system</item>
+        <item name="android:navigationBarColor">@color/deutsch_launch_system</item>
+        <item name="android:windowLightStatusBar">@bool/deutsch_launch_system_light_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/deutsch_launch_system_light_bars</item>
+    </style>
+    <style name="DeutschLaunchLight" parent="@style/DeutschBootLightBase"/>
+    <style name="DeutschLaunchDark" parent="@style/DeutschBootDarkBase"/>
+    <style name="DeutschLaunchSystem" parent="@style/DeutschBootSystemBase"/>
+</resources>

@@ -10,5 +10,6 @@ cd -- "$project_dir"
 case "${1:-}" in
     --backup) shift; exec python3 -B "$project_dir/project_backup.py" save "$@" ;;
     --verify-backup) shift; exec python3 -B "$project_dir/project_backup.py" verify "$@" ;;
+    --restore-backup) shift; exec python3 -B "$project_dir/project_backup.py" restore "$@" ;;
 esac
 exec python3 -B "$project_dir/movie_server.py" --open "$@"

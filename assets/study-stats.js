@@ -9,7 +9,31 @@ const studyStats = (() => {
   const phoneId=window.androidBase ? (localStorage.phoneStudyId ||= crypto.randomUUID()) : '';
   const phoneTabs=Object.fromEntries([...document.querySelectorAll('.platform-header-nav [data-nav]')]
     .map(button=>[button.dataset.nav,button.getAttribute('aria-label')]));
-  const phoneName=phoneId ? JSON.parse(prompt('deutsch-android','{"action":"library"}') || '{}').deviceName : '';
+  const displayPhoneName = name => typeof name === 'string' ? name.normalize('NFC').trim().replace(/\s+/gu,' ') : '';
+  const phoneNameKey = name => displayPhoneName(name).toLowerCase();
+  const phoneSection = (tab, id, name) => 'phone:'+tab+':'+id+':'+encodeURIComponent(phoneNameKey(name));
+  function groupedPhoneTimes(sections, names) {
+    const rows = new Map();
+    for (const [key, row] of sections) {
+      const [type, tab, id] = key.split(':');
+      if (type !== 'phone') continue;
+      const label = displayPhoneName(row.deviceName) || names.get(id) || 'Android telefon';
+      const groupKey = JSON.stringify([tab, phoneNameKey(label)]);
+      const group = rows.get(groupKey) || {tab, label, ms:0};
+      group.ms += row.ms;
+      rows.set(groupKey, group);
+    }
+    return [...rows.values()].sort((a,b) => b.ms-a.ms || a.label.localeCompare(b.label) || a.tab.localeCompare(b.tab));
+  }
+  let phoneName='', sectionName='', readNameAt=0;
+  function refreshPhoneName(now) {
+    if (!phoneId || now < readNameAt) return;
+    readNameAt = now + 10000;
+    try {
+      const name = JSON.parse(prompt('deutsch-android','{"action":"library"}') || '{}').deviceName;
+      phoneName = displayPhoneName(name) || phoneName || 'Android telefon';
+    } catch { phoneName ||= 'Android telefon'; }
+  }
   const idleMs = 60_000;
   let started = false, lastInput = -Infinity, lastTick = 0, eligibleUntil = 0, section = "", dirty = false;
   let savedAt = 0, selectedDay = "", selectedMonth = "";
@@ -44,14 +68,16 @@ const studyStats = (() => {
         const key = getLocalTodayStr(day);
         const until = Math.min(day.setHours(24,0,0,0),end);
         const row=entry(key,section);
-        if(phoneName)row.deviceName=phoneName;
+        if(sectionName)row.deviceName=sectionName;
         row.ms += until - from;
         from = until;
         dirty = true;
       }
     }
     lastTick = now;
-    const next = phoneId ? "phone:"+state.activeTab+":"+phoneId : origin();
+    refreshPhoneName(now);
+    sectionName = phoneName;
+    const next = phoneId ? phoneSection(state.activeTab,phoneId,phoneName) : origin();
     section = document.getElementById("focus-rest")?.open ? "" : next;
     eligibleUntil = document.visibilityState === "visible" && document.hasFocus()
       ? mediaPlaying() ? now + 2500 : lastInput + idleMs : 0;
@@ -65,18 +91,6 @@ const studyStats = (() => {
   function start() {
     if (started) return;
     started = true;
-    if(phoneName){
-      let renamed=false;
-      for(const day of Object.values(state.studyStats || {})){
-        for(const [key,row] of Object.entries(day)){
-          if(key.startsWith('phone:') && key.endsWith(':'+phoneId) && row.deviceName!==phoneName){
-            row.deviceName=phoneName;
-            renamed=true;
-          }
-        }
-      }
-      if(renamed)writeState();
-    }
     lastTick = Date.now(); tick(lastTick);
     for (const name of ["pointerdown","keydown","wheel","touchmove","click","input"]) {
       document.addEventListener(name, event => {
@@ -289,25 +303,21 @@ const studyStats = (() => {
     for (const day of dates) {
       for (const [key,row] of reportRows(day)) {
         const section = sections.get(key) || {ms:0,correct:0,wrong:0,done:0};
-        for (const prop of Object.keys(section)) section[prop] += Number(row?.[prop]) || 0;
+        for (const prop of ['ms','correct','wrong','done']) section[prop] += Number(row?.[prop]) || 0;
+        if (key.startsWith('phone:') && displayPhoneName(row?.deviceName)) {
+          section.deviceName=displayPhoneName(row.deviceName);
+          if (key.split(':').length === 3) names.set(key.split(':')[2],section.deviceName);
+        }
         sections.set(key,section);
-        if(key.startsWith('phone:') && row.deviceName)names.set(key.split(':')[2],row.deviceName);
       }
     }
     const total = dates.map(totals).reduce((sum,day)=>{
       for (const prop of Object.keys(sum)) sum[prop] += day[prop];
       return sum;
     },{ms:0,correct:0,wrong:0,done:0});
-    const phoneTimes = new Map();
-    let phoneTotal=0;
-    for(const [key,row] of sections){
-      if(!key.startsWith('phone:'))continue;
-      const [,tab,id]=key.split(':');
-      const page=labels[tab] || phoneTabs[tab] || (tab==='practice'?'Kartalar':'Boshqa sahifa');
-      phoneTimes.set(key,{label:(names.get(id)||'Android telefon')+' · '+page,ms:row.ms});
-      phoneTotal+=row.ms;
-      sections.delete(key);
-    }
+    const phoneTimes = groupedPhoneTimes(sections,names);
+    const phoneTotal = phoneTimes.reduce((sum,row)=>sum+row.ms,0);
+    for (const key of sections.keys()) if (key.startsWith('phone:')) sections.delete(key);
     const records = [...sections.entries()].sort(([,a],[,b])=>b.ms-a.ms);
     const old = dates.reduce((sum,d)=>({words:sum.words+(Number(state.activityLog?.[d]?.words)||0),exercises:sum.exercises+(Number(state.activityLog?.[d]?.exercises)||0)}),{words:0,exercises:0});
     const hasData = records.length || old?.words || old?.exercises;
@@ -327,7 +337,9 @@ const studyStats = (() => {
       </dl>
       <details class="phone-study" ${document.querySelector('.phone-study')?.open ? 'open' : ''}>
         <summary>Telefon ilovasi <b>${duration(phoneTotal)}</b></summary>
-        ${[...phoneTimes.values()].sort((a,b)=>b.ms-a.ms).map(row=>`<div style="display:flex;justify-content:space-between;gap:.6rem"><span style="overflow-wrap:anywhere">${esc(row.label)}</span><b style="white-space:nowrap">${duration(row.ms)}</b></div>`).join('')||'<div>Bu davrda telefon faolligi yo‘q.</div>'}
+        ${phoneTimes.map(row=>{
+          const page=labels[row.tab] || phoneTabs[row.tab] || (row.tab==='practice'?'Kartalar':'Boshqa sahifa');
+          return `<div style="display:flex;justify-content:space-between;gap:.6rem"><span style="overflow-wrap:anywhere">${esc(row.label+' · '+page)}</span><b style="white-space:nowrap">${duration(row.ms)}</b></div>`;}).join('')||'<div>Bu davrda telefon faolligi yo‘q.</div>'}
       </details>
       ${hasData ? `<div id="study-breakdown" class="study-breakdown" role="region"
         aria-label="Bo‘limlar bo‘yicha statistika" tabindex="0" data-study-scroll>

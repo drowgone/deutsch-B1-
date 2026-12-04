@@ -148,7 +148,8 @@ class ServerEndpointTests(unittest.TestCase):
             (root / "assets" / "app.js").write_text("console.log('ok');\n", encoding="utf-8")
 
             _, port = self.start_server(server.Handler)
-            with patch.object(server, "PORT", port), patch.object(project_backup, "ROOT", root):
+            with (patch.object(server, "PORT", port), patch.object(project_backup, "ROOT", root),
+                  patch.object(project_backup, "obsidian_vault", return_value=Path(tmp) / "no-vault")):
                 host = f"127.0.0.1:{port}"
                 status, _, _ = self.request(port, "HEAD", "/api/project-backup", headers={"Host": host})
                 self.assertEqual(status, 200)
@@ -169,6 +170,18 @@ class ServerEndpointTests(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.assertEqual(headers.get("Content-Type"), "application/x-tar")
 
+                ticket_headers = {"Host":host,"Origin":f"http://{host}","Content-Type":"application/json","X-Deutsch-Profile":"1"}
+                code, _, ticket_raw = self.request(port, "POST", "/api/project-backup-ticket",
+                    body=json.dumps({"at":123456,"media":None}), headers=ticket_headers)
+                self.assertEqual(code,200)
+                ticket_path = json.loads(ticket_raw)["url"]
+                code, _, ticket_tar = self.request(port, "GET", ticket_path, headers={"Host":host})
+                self.assertEqual(code,200)
+                self.assertEqual(self.request(port, "GET", ticket_path, headers={"Host":host})[0],404)
+                ticket_archive = Path(tmp)/"ticket.tar"
+                ticket_archive.write_bytes(ticket_tar)
+                project_backup.verify(ticket_archive)
+
                 archive_path = Path(tmp) / "backup.tar"
                 archive_path.write_bytes(tar_bytes)
                 project_backup.verify(archive_path)
@@ -181,6 +194,10 @@ class ServerEndpointTests(unittest.TestCase):
                 broken_path.write_bytes(data)
                 with self.assertRaises(ValueError):
                     project_backup.verify(broken_path)
+
+    def test_loopback_server_bounds_concurrency(self):
+        self.assertTrue(server.LoopbackServer.daemon_threads)
+        self.assertEqual(server.LoopbackServer.slots._value, 64)
 
 
 if __name__ == "__main__":

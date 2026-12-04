@@ -17,6 +17,7 @@ import mimetypes
 import os
 import re
 import shutil
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -39,6 +40,8 @@ CACHE = ROOT / ".movie-cache"
 PORT = 8743
 PROJECT_ID = hashlib.sha256(os.fsencode(ROOT)).hexdigest()
 catalog = {}
+_backup_tickets = {}
+_backup_tickets_lock = threading.Lock()
 lock = threading.Lock()
 
 
@@ -520,6 +523,18 @@ class Handler(BaseHTTPRequestHandler):
                 if proc.poll() is None:
                     proc.terminate()
 
+    def send_project_archive(self, profile=None):
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/x-tar')
+        self.send_header('Content-Disposition', 'attachment; filename="Deutsch-B1-' + time.strftime('%Y%m%d-%H%M%S') + '.tar"')
+        self.end_headers()
+        try:
+            project_backup.write_archive(self.wfile, profile)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except (ValueError, OSError, sqlite3.Error) as error:
+            print("Backup:", error, flush=True)
+
     def study_profile(self, body):
         host = self.headers["Host"]
         if (self.headers.get("Origin") not in (None, "http://" + host)
@@ -533,17 +548,11 @@ class Handler(BaseHTTPRequestHandler):
                 size = int(self.headers.get("Content-Length", "0"))
                 if not 0 < size <= 64 * 1024 * 1024:
                     return self.send_error(413)
-                payload = json.loads(self.rfile.read(size))
-                if self.mobile:
-                    # A phone has its own navigation, game position and active screen.
-                    payload["changes"] = [c for c in payload["changes"] if c["path"][:1] != ["workspace"]
-                                          and c["path"] != ["state", "activeTab"]]
-                    for change in payload["changes"]:
-                        if change["path"] == ["state"]:
-                            for k in ("before", "value"):
-                                if isinstance(change.get(k), dict):
-                                    change[k].pop("activeTab", None)
-                platform_profile.apply_profile(payload)
+                raw = self.rfile.read(size)
+                if len(raw) != size:
+                    return self.send_error(400)
+                payload = json.loads(raw.decode("utf-8"), object_pairs_hook=platform_profile.checked_json_object)
+                platform_profile.apply_profile(payload, mobile=self.mobile)
                 response = b'{"saved":true}'
             else:
                 profile = platform_profile.load_profile()
@@ -596,6 +605,10 @@ class Handler(BaseHTTPRequestHandler):
                 pass
 
     def serve(self, body):
+        framing = ("Host", "Origin", "Content-Length", "Content-Type", "X-Deutsch-Profile", "X-TV-Metadata")
+        if (self.headers.get("Transfer-Encoding") is not None
+                or any(len(self.headers.get_all(h, [])) > 1 for h in framing)):
+            return self.send_error(400)
         if self.headers.get("Host") not in {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}:
             return self.send_error(403)
         origin = self.headers.get("Origin")
@@ -798,6 +811,48 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(201);self.send_header("Content-Type","application/json")
             self.send_header("Content-Length",str(len(data)));self.end_headers();self.wfile.write(data)
             return
+        if path == '/api/project-backup-ticket':
+            if self.command != 'POST' or origin != 'http://' + self.headers['Host'] or self.headers.get('X-Deutsch-Profile') != '1':
+                return self.send_error(403)
+            if self.headers.get_content_type() != 'application/json':
+                return self.send_error(415)
+            try:
+                size = int(self.headers.get('Content-Length', '0'))
+                if not 0 < size <= 1024:
+                    return self.send_error(413)
+                resume = json.loads(self.rfile.read(size))
+                if (not isinstance(resume, dict) or set(resume) != {'at', 'media'}
+                        or type(resume['at']) is not int or not 0 <= resume['at'] <= 10**14
+                        or (resume['media'] is not None and (not isinstance(resume['media'], str) or len(resume['media']) > 32))):
+                    raise ValueError()
+            except (ValueError, TypeError, KeyError, RecursionError):
+                return self.send_error(400)
+            now = time.monotonic()
+            token = secrets.token_urlsafe(24)
+            with _backup_tickets_lock:
+                for key, (deadline, _, _) in list(_backup_tickets.items()):
+                    if deadline <= now:
+                        del _backup_tickets[key]
+                if len(_backup_tickets) >= 16:
+                    return self.send_error(429)
+                _backup_tickets[token] = (now+45, self.headers['Host'], resume)
+            raw = json.dumps({'url':'/api/project-backup-download/'+token}).encode()
+            self.send_response(200)
+            self.send_header('Content-Type','application/json')
+            self.send_header('Content-Length',str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+            return
+        ticket = re.fullmatch(r'/api/project-backup-download/([A-Za-z0-9_-]{32})', path)
+        if ticket:
+            if self.command != 'GET':
+                return self.send_error(405)
+            with _backup_tickets_lock:
+                picked = _backup_tickets.get(ticket[1])
+                if not picked or picked[0] <= time.monotonic() or picked[1] != self.headers['Host']:
+                    return self.send_error(404)
+                del _backup_tickets[ticket[1]]
+            return self.send_project_archive({'workspace':{'backupResume':picked[2]}})
         if path == '/api/project-backup':
             if self.command == 'HEAD':
                 self.send_response(200)
@@ -817,16 +872,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_error(400)
             except (ValueError, TypeError, AttributeError, KeyError, RecursionError):
                 return self.send_error(400)
-            self.send_response(200)
-            self.send_header('Content-Type', 'application/x-tar')
-            self.send_header('Content-Disposition', 'attachment; filename="Deutsch-B1-' + time.strftime('%Y%m%d-%H%M%S') + '.tar"')
-            self.send_header('Cache-Control', 'no-store')
-            self.end_headers()
-            try:
-                project_backup.write_archive(self.wfile, profile)
-            except (BrokenPipeError, ConnectionResetError):
-                pass
-            return
+            return self.send_project_archive(profile)
         if path == "/api/pair" and not self.mobile:
             return mobile_link.desktop(self)
         if path == "/api/study-profile":
@@ -986,7 +1032,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def end_headers(self):
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("X-Frame-Options", "DENY")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Permissions-Policy", "camera=(), geolocation=(), microphone=(self)")
@@ -1045,10 +1091,31 @@ def launch_background(open_browser):
         open_platform(url)
 
 
+class LoopbackServer(ThreadingHTTPServer):
+    daemon_threads = True
+    slots = threading.BoundedSemaphore(64)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            return self.shutdown_request(request)
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            request.settimeout(90)
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
+
 def run_server(open_browser=False):
     url = f"http://127.0.0.1:{PORT}/"
     try:
-        server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+        server = LoopbackServer(("127.0.0.1", PORT), Handler)
     except OSError as error:
         if error.errno != errno.EADDRINUSE:
             raise

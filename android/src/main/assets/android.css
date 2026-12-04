@@ -90,7 +90,8 @@ html { scroll-padding-block:60px 82px }
 #phone-tabs [data-link-indicator] span::after { content:"";position:absolute;top:1px;right:6px;background:var(--dot,#94a3b8);width:12px;height:12px;border:2px solid var(--bg-card);border-radius:50% }
 #phone-tabs [data-connection=connected] { --dot:#10b981; --label:"Ulangan" }
 #phone-tabs [data-connection=waiting] { --dot:#f59e0b; --label:"Kutish" }
-#phone-tabs [data-connection=offline] { --label:"Oflayn" }
+#phone-tabs [data-link-indicator]:not([data-connection]),#phone-tabs [data-connection=offline] { --dot:#fff; --label:"Topish" }
+#phone-tabs [data-link-indicator] span::after { box-shadow:0 0 0 1px #64748b88 }
 #phone-tabs [data-connection] small { font-size:0 }
 #phone-tabs [data-connection] small::after { content:var(--label);font-size:10.5px }
 .phone-typing #phone-tabs,.tv-pip :is(#phone-header,#phone-tabs,#phone-study),body:has(.movie-expanded) :is(#phone-header,#phone-tabs,#phone-study) {display:none}

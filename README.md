@@ -194,7 +194,7 @@ Server orqali kirgan brauzerlar o‘qish profilini shu loyihadagi `.platform-dat
 | Sizda nima qolgan? | Qaysi nusxa kerak? | Qanday davom etasiz? |
 | --- | --- | --- |
 | Platforma bor, profil bo‘sh | **Profilni saqlash (.json)** | **Dars qo‘shish → Zaxira nusxa**da faylni tanlang. Tasdiqlanganda joriy profil almashtiriladi. Filmning ijro joyi saqlanadi, film faylining o‘zi JSON’ga kirmaydi. |
-| Loyiha papkasi butunlay yo‘qolgan | **Butun loyiha (.tar)** | Arxivni bo‘sh papkada ochib, ichidagi `Deutsch-B1-Platforma/start.sh`ni ishga tushiring. Profil, mahalliy filmlar va mavjud nutq modeli birga qaytadi. |
+| Loyiha papkasi butunlay yo‘qolgan | **Butun loyiha (.tar)** | Joriy loyiha orqali `./start.sh --restore-backup /disk/Deutsch-B1.tar /disk/Deutsch-B1-Tiklangan` buyrug‘ini ishlating. Profil, mahalliy filmlar va mavjud nutq modeli birga qaytadi. |
 
 <details>
 <summary><strong>Terminaldan to‘liq nusxa olish va yaxlitligini tekshirish</strong></summary>

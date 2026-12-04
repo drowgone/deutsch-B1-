@@ -1,5 +1,25 @@
 (() => {
   const send=(action,data={})=>prompt('deutsch-android',JSON.stringify({action,...data}));
+  window.androidSetSystemInsets=(top,bottom)=>{
+    const style=document.documentElement.style;
+    style.setProperty('--phone-native-status-inset',Math.max(0,Number(top)||0)+'px');
+    style.setProperty('--phone-native-navigation-inset',Math.max(0,Number(bottom)||0)+'px');
+  };
+  window.androidSetSystemInsets(window.androidStatusTop,window.androidNavigationBottom);
+  function watchBootLoader(loader,ready){
+    if(!loader){ready();return;}
+    const watcher=new MutationObserver(check);
+    function check(){
+      if(loader.hidden || loader.classList.contains('hidden-loader')){
+        watcher.disconnect();
+        ready();
+      }
+    }
+    watcher.observe(loader,{attributes:true,attributeFilter:['class','hidden']});
+    check();
+  }
+  document.addEventListener('DOMContentLoaded',()=>watchBootLoader(document.getElementById('app-loader'),
+    ()=>send('boot-ready',{reduced:matchMedia('(prefers-reduced-motion: reduce)').matches})),{once:true});
   let serial=0, current, remote=false, begun=false;
   function speak(utter,localOnly=false){
     current=utter;begun=false;
@@ -90,6 +110,7 @@
     return box;
   };
   window.androidBack=()=>{
+    if(window.phoneGuide?.close())return true;
     if(document.querySelector('#focus-rest[open]'))return true;
     const floating=CSS.supports('selector(:popover-open)') && document.querySelector(':popover-open');
     if(floating){document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));return true;}
@@ -180,6 +201,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   function invalidate(){
     clearTimeout(validation);
     save.hidden=true;
+    lessons=null;
     q('[data-preview]').textContent='';
     return ++revision;
   }
@@ -194,26 +216,19 @@ document.addEventListener('DOMContentLoaded',()=>{
     const ticket=invalidate();
     editor.value='';
     try{
-      if(src.size>8*1024*1024)throw Error('Faylni 8 MB dan kichik qismlarga ajrating.');
-      const raw=await src.text();
-      if(ticket===revision)validate(raw.trim());
+      const {raw}=await DeutschImportGuard.read(src,'lesson');
+      if(ticket===revision)validate(raw);
     }catch(e){if(ticket===revision)q('[data-preview]').textContent=e.message;}
   };
   function validate(raw){
     if(!raw)return;
     try{
-      if(new Blob([raw]).size>8*1024*1024)throw Error('JSON matnini 8 MB dan kichik qismlarga ajrating.');
-      JSON.parse(raw);
-      lessons=parseScheduleLessonText(raw);
-      for(const lesson of lessons){
-        const original=JSON.parse(lesson.sourceJson);
-        if(!original.title || !Array.isArray(original.words) || original.words.length!==lesson.words.length)
-          throw Error('Dars nomini va words ro‘yxatidagi so‘zlarni tekshiring.');
-      }
+      lessons=parseScheduleLessonText(raw,{jsonOnly:true});
       preview();
     }catch(e){q('[data-preview]').textContent=e instanceof SyntaxError?'JSON formatini tekshiring.':e.message;}
   }
   save.onclick=async()=>{
+    if(save.hidden||!lessons?.length)return;
     const old=JSON.stringify(existing);
     try{lessons=uniqueLessonImports(lessons);}
     catch(e){save.hidden=true;q('[data-preview]').textContent=e.message;return;}
@@ -257,6 +272,7 @@ window.firstPhoneProfile = async hasCache => {
     BUILTIN_LESSONS.push(...cached);
     return;
   }
+  if(!hasCache){try{await window.phoneGuide?.firstOpen();}catch{ /* pairing must always remain available */ }}
   const key='phone-first-import-v1';
   let saved=await idbGet(key) || {};
   const welcome=document.createElement('dialog');
@@ -264,12 +280,14 @@ window.firstPhoneProfile = async hasCache => {
   welcome.setAttribute('aria-labelledby','phone-welcome-title');
   welcome.innerHTML=`<strong>Deutsch B1</strong><h1 id="phone-welcome-title">Platformaga ulash</h1>
     <button type="button" data-link>QR kod orqali ulash</button>
+    <button type="button" data-help>Avatarli qo‘llanma</button>
     <div data-progress hidden><progress aria-label="Yuklangan darslar"></progress><p data-count></p></div>
     <p role="status"></p>`;
   document.body.append(welcome);
   const q=s=>welcome.querySelector(s), status=q('[role=status]');
   welcome.oncancel=e=>e.preventDefault();
   q('[data-link]').onclick=openWifi;
+  q('[data-help]').onclick=()=>window.phoneGuide?.fromWelcome();
   welcome.showModal();
   if(!paired())openWifi();
   const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));

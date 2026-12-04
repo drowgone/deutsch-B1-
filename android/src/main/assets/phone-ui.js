@@ -1,4 +1,47 @@
 (() => {
+  // Animate actual pane toggles only, not typing or routine re-rendering.
+  const reducePhoneMotion=matchMedia('(prefers-reduced-motion: reduce)');
+  const activePaneMotion=new WeakMap();
+  function phoneBarScroll(tucked,anchor,offset,ignore=false){
+    if(offset<58)return {tucked:false,anchor:offset};
+    if(ignore)return {tucked,anchor:offset};
+    if(tucked){
+      const peak=Math.max(anchor,offset);
+      return peak-offset>=18?{tucked:false,anchor:offset}:{tucked,anchor:peak};
+    }
+    const low=Math.min(anchor,offset);
+    return offset-low>=24?{tucked:true,anchor:offset}:{tucked,anchor:low};
+  }
+  function phoneScrollFade(root){
+    const fade=document.createElement('div');
+    fade.id='phone-scroll-fade';
+    fade.setAttribute('aria-hidden','true');
+    document.body.append(fade);
+    let frame=0;
+    const update=()=>{
+      frame=0;
+      const page=document.scrollingElement;
+      if(!page)return;
+      const offset=Math.max(0,page.scrollTop);
+      fade.classList.toggle('can-fade-top',offset>4);
+      fade.classList.toggle('can-fade-bottom',page.scrollHeight-page.clientHeight-offset>5);
+    };
+    const schedule=()=>{if(!frame)frame=requestAnimationFrame(update);};
+    window.addEventListener('scroll',schedule,{passive:true});
+    window.addEventListener('resize',schedule,{passive:true});
+    if(typeof ResizeObserver==='function')new ResizeObserver(schedule).observe(root);
+    schedule();
+    return schedule;
+  }
+  function animatePhonePane(node){
+    if(!node?.animate || reducePhoneMotion.matches || document.hidden || document.body.classList.contains('phone-typing'))return;
+    activePaneMotion.get(node)?.cancel();
+    activePaneMotion.set(node,node.animate(
+      [{opacity:.67,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],
+      {duration:205,easing:'cubic-bezier(.2,.75,.32,1)'}
+    ));
+  }
+
   window.androidConfirm=message=>new Promise(resolve=>{
     const sheet=element('dialog','phone-sheet voice-sheet',`
       <header><strong>Zaxirani tiklash</strong></header><p style="overflow-wrap:anywhere"></p>
@@ -136,6 +179,7 @@
       <strong></strong>
       <button data-search aria-label="Qidiruv">${icon('search')}</button>
       <button data-voices aria-label="Nemischa ovozni tanlash">${icon('audio-lines')}</button>
+      <button data-phone-guide aria-label="Qo‘llanma" title="Qo‘llanma">${icon('circle-help')}</button>
       <button data-theme aria-label="Rang rejimi">${icon('sun-moon')}</button>
       <button data-add aria-label="Dars qo‘shish">${icon('plus')}</button>`);
     top.id='phone-header';
@@ -152,10 +196,11 @@
     top.querySelector('strong').after(document.getElementById('focus-timer-dock'));
     top.querySelector('[data-search]').onclick=()=>document.getElementById('global-search-btn').click();
     top.querySelector('[data-voices]').onclick=openVoices;
+    top.querySelector('[data-phone-guide]').onclick=()=>window.phoneGuide?.replay();
     top.querySelector('[data-theme]').onclick=()=>themeToggle.click();
     top.querySelector('[data-add]').onclick=()=>state.activeTab==='vocab'
       ? document.querySelector('#app-root [data-action=open-add-word]').click():androidLibrary();
-    bottom.lastElementChild.onclick=openWifi;
+    bottom.lastElementChild.onclick=openPhoneLink;
     bottom.onclick=e=>{
       if(e.target.closest('[data-nav]')?.dataset.nav===state.activeTab){
         e.stopPropagation();
@@ -170,6 +215,7 @@
       }
     });
     const root=document.getElementById('app-root');
+    const scheduleEdgeFade=phoneScrollFade(root);
     let lastTab, anchor=scrollY, tucked=false;
     function setBars(hidden, y=scrollY){
       anchor=y;
@@ -178,23 +224,24 @@
       top.classList.toggle('phone-tucked',hidden);
       bottom.classList.toggle('phone-tucked',hidden);
     }
-    // Follow only page scroll. Ignore small reversals and saved-position jumps.
+    // Coalesce scroll events and use separate enter/exit thresholds so
+    // small touch reversals can't repeatedly restart both rails.
+    let barFrame=0;
     window.addEventListener('scroll',()=>{
-      const y=Math.max(0,scrollY);
-      if(y<54){setBars(false,y);return;}
-      if(restoringPlace){anchor=y;return;}
-      if(tucked){
-        anchor=Math.max(anchor,y);
-        if(anchor-y>=10)setBars(false,y);
-      }else{
-        anchor=Math.min(anchor,y);
-        if(y-anchor>=14)setBars(true,y);
-      }
+      if(barFrame)return;
+      barFrame=requestAnimationFrame(()=>{
+        barFrame=0;
+        const y=Math.max(0,scrollY);
+        const next=phoneBarScroll(tucked,anchor,y,restoringPlace||document.body.classList.contains('phone-typing'));
+        if(next.tucked!==tucked)setBars(next.tucked,y);
+        else anchor=next.anchor;
+      });
     },{passive:true});
     for(const panel of [top,bottom])panel.addEventListener('focusin',()=>setBars(false));
     function sync(){
       const tab=root.dataset.motionView;
       if(lastTab!==tab){lastTab=tab;setBars(false);}
+      scheduleEdgeFade();
       sub.hidden=!study[tab];
       top.querySelector('strong').textContent=tab==='dashboard'?'Deutsch B1':study[tab]||tabs.find(t=>t[0]===tab)?.[1]||'Deutsch B1';
       top.querySelector('[data-add]').setAttribute('aria-label',tab==='vocab'?'So‘z qo‘shish':'Dars qo‘shish');
@@ -246,6 +293,7 @@
       summary=e.target.closest('button')===switcher.lastElementChild;
       localStorage.setItem('android-summary',summary);
       usePane();
+      animatePhonePane(summary?stats:today);
       if(summary)renderDashboardChart();
     };
     usePane();
@@ -413,11 +461,37 @@
       const grid=search.parentElement, card=grid.parentElement;
       const tools=card.querySelector('[data-action=open-add-word]').parentElement;
       const counts=[...card.querySelectorAll('p strong')].map(n=>parseInt(n.textContent));
-      const head=element('div','phone-find',`<button aria-label="Filtrlar va eksport" aria-controls="phone-filters">${icon('sliders-horizontal')}</button>`);
+      card.classList.add('phone-vocab-toolbar');
+      const head=element('div','phone-find',`<button type="button" aria-label="Filtrlar va eksport" aria-controls="phone-filters">${icon('sliders-horizontal')}</button>`);
       head.prepend(search);
-      search.querySelector('input').placeholder='So‘z yoki tarjima';
+      const input=search.querySelector('input');
+      input.placeholder='So‘z yoki tarjima';
+      input.setAttribute('aria-label','Nemischa so‘z yoki o‘zbekcha tarjimani qidirish');
+      input.setAttribute('enterkeyhint','search');
+      input.autocapitalize='off';
+      const clear=element('button','phone-find-clear',icon('x'));
+      clear.type='button';
+      clear.setAttribute('aria-label','Qidiruvni tozalash');
+      clear.hidden=!input.value;
+      input.addEventListener('input',()=>{clear.hidden=!input.value;});
+      clear.onclick=()=>{
+        input.value='';
+        input.focus({preventScroll:true});
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+      };
+      search.append(clear);
       const toggle=head.lastElementChild;
       const info=element('p','phone-totals',`<b>${counts[1]} / ${counts[0]} so‘z</b><span>${counts[2]} ta yodlangan</span>`);
+      for(const word of root.querySelectorAll('.motion-card')){
+        word.classList.add('phone-vocab-word');
+        const fav=word.querySelector('[data-action=toggle-fav]');
+        const mastered=word.querySelector('[data-action=toggle-mastered]');
+        if(fav)fav.setAttribute('aria-pressed',String(!!fav.querySelector('.fill-amber-400')));
+        if(mastered)mastered.setAttribute('aria-pressed',String(mastered.classList.contains('bg-emerald-600')));
+        for(const button of word.querySelectorAll('button[title]')){
+          if(!button.hasAttribute('aria-label'))button.setAttribute('aria-label',button.title);
+        }
+      }
       const body=element('div','');
       body.id='phone-filters';
       body.append(grid,tools);
@@ -438,9 +512,10 @@
       card.replaceChildren(head,quick,info,body);
       function expand(){
         toggle.setAttribute('aria-expanded',filtersOpen);
+        card.classList.toggle('phone-vocab-filters-open',filtersOpen);
         body.hidden=!filtersOpen;
       }
-      toggle.onclick=()=>{filtersOpen=!filtersOpen;expand();};
+      toggle.onclick=()=>{filtersOpen=!filtersOpen;expand();if(filtersOpen)animatePhonePane(body);};
       expand();
     }
   };

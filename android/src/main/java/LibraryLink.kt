@@ -13,9 +13,14 @@ import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.security.cert.CertificateFactory
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
 import javax.net.ssl.*
 
 /** A process-private relay streams Range responses and spools uploads without base64 copies. */
@@ -31,7 +36,7 @@ class LibraryLink private constructor(private val context: Context) {
     private val files = context.filesDir
     private val recordings = File(files, "recordings").apply { mkdirs() }
     private val profiles = File(files, "profiles").apply { mkdirs() }
-    private val workers = Executors.newFixedThreadPool(14)
+    private val workers = ThreadPoolExecutor(14, 14, 0, TimeUnit.SECONDS, ArrayBlockingQueue(16))
     private val uploader = Executors.newSingleThreadScheduledExecutor()
     private val settings = context.getSharedPreferences("link", 0)
     private class Peer(val config: JSONObject) {
@@ -44,7 +49,17 @@ class LibraryLink private constructor(private val context: Context) {
             }
             val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
             trust.init(keys)
-            SSLContext.getInstance("TLS").apply { init(null, trust.trustManagers, null) }.socketFactory
+            val delegate = trust.trustManagers.filterIsInstance<X509TrustManager>().single()
+            val pinned = object : X509TrustManager {
+                override fun getAcceptedIssuers() = delegate.acceptedIssuers
+                override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) =
+                    delegate.checkClientTrusted(chain, authType)
+                override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+                    if (chain.firstOrNull() != cert) throw CertificateException("Unexpected desktop certificate")
+                    delegate.checkServerTrusted(chain, authType)
+                }
+            }
+            SSLContext.getInstance("TLS").apply { init(null, arrayOf(pinned), null) }.socketFactory
         }
     }
     private val pairing = File(files, "pair.json")
@@ -159,7 +174,11 @@ class LibraryLink private constructor(private val context: Context) {
         Thread {
             while (!server.isClosed) {
                 val client = server.accept()
-                workers.execute { client.use { runCatching { relay(it) } } }
+                try {
+                    workers.execute { client.use { runCatching { relay(it) } } }
+                } catch (_: RejectedExecutionException) {
+                    client.close()
+                }
             }
         }.start()
         movies.start()
@@ -193,18 +212,44 @@ class LibraryLink private constructor(private val context: Context) {
                 s.broadcast = true
                 s.soTimeout = 900
                 val nonce = UUID.randomUUID().toString().replace("-", "")
-                val key = digest(checkNotNull(paired).cert.encoded).toByteArray()
+                val peer = checkNotNull(paired)
+                val key = digest(peer.cert.encoded).toByteArray()
                 val mac = javax.crypto.Mac.getInstance("HmacSHA256")
                 mac.init(javax.crypto.spec.SecretKeySpec(key, "HmacSHA256"))
                 val request = "B1-find $nonce ${hex(mac.doFinal(nonce.toByteArray()))}".toByteArray()
                 broadcast(s, request)
+                val until = SystemClock.elapsedRealtime() + 2100
                 val reply = DatagramPacket(ByteArray(32), 32)
-                s.receive(reply)
-                if (reply.address.isSiteLocalAddress && String(reply.data, 0, reply.length) == "Deutsch-B1!")
-                    host = reply.address.hostAddress
+                // Discovery only supplies an address hint. Never accept it until the
+                // endpoint proves possession of the paired certificate's private key.
+                repeat(5) {
+                    val left = until - SystemClock.elapsedRealtime()
+                    if (left <= 0) return@runCatching
+                    s.soTimeout = minOf(left, 900).toInt()
+                    reply.length = reply.data.size
+                    s.receive(reply)
+                    if (reply.port == 8744 && reply.address.isSiteLocalAddress &&
+                        String(reply.data, 0, reply.length) == "Deutsch-B1!" &&
+                        verifiesDesktop(peer, reply.address) && peer === paired) {
+                        host = reply.address.hostAddress
+                        return@runCatching
+                    }
+                }
             }
         }
     }
+
+    private fun verifiesDesktop(peer: Peer, address: InetAddress): Boolean = runCatching {
+        Socket().use { socket ->
+            socket.connect(InetSocketAddress(address, 8744), 650)
+            val tls = peer.tls.createSocket(socket, address.hostAddress, 8744, true) as SSLSocket
+            tls.use {
+                it.soTimeout = 750
+                it.startHandshake()
+                it.session.peerCertificates.firstOrNull() == peer.cert
+            }
+        }
+    }.getOrDefault(false)
 
     private fun remote(path: String, method: String, headers: Map<String,String>,
                        input: InputStream?, size: Long, enrolling: Peer? = null, qrProof: String? = null): HttpsURLConnection {
@@ -322,6 +367,7 @@ class LibraryLink private constructor(private val context: Context) {
     }
 
     fun status() = JSONObject().put("wifi",wifi()).put("paired",File(files,"pair.json").exists())
+        .put("computer", paired?.let { host ?: it.config.optString("host") }.orEmpty())
         .put("deviceName", runCatching { android.provider.Settings.Global.getString(context.contentResolver, "device_name") }.getOrNull()?.trim()?.take(80)?.takeIf { it.isNotEmpty() } ?: android.os.Build.MODEL)
         .put("catalogCount",movies.catalogCount).put("profiles",pending.size).put("clips",drafts.size).put("error",error).toString()
 
@@ -330,9 +376,11 @@ class LibraryLink private constructor(private val context: Context) {
         val input = socket.getInputStream().buffered()
         val out = socket.getOutputStream()
         var limit = 16384
+        val headerDeadline = SystemClock.elapsedRealtime() + 7500
         fun line(): String {
             val s = StringBuilder()
             while (--limit > 0) {
+                if (SystemClock.elapsedRealtime() >= headerDeadline) throw SocketTimeoutException()
                 val c = input.read()
                 if (c < 0) throw EOFException()
                 if (c == 10) return s.toString().trimEnd('\r')
@@ -340,14 +388,19 @@ class LibraryLink private constructor(private val context: Context) {
             }
             throw IOException()
         }
-        val (method, target) = line().split(" ")
+        val requestLine = line().split(" ")
+        if (requestLine.size != 3) return
+        val (method, target, _) = requestLine
         if (!target.startsWith("$prefix/")) return
         val path = target.removePrefix(prefix)
         val headers = mutableMapOf<String,String>()
         while (true) {
             val h = line()
             if (h.isEmpty()) break
-            headers[h.substringBefore(':').lowercase()] = h.substringAfter(':').trim()
+            val end = h.indexOf(':')
+            if (end <= 0) return
+            val key = h.substring(0, end).lowercase(java.util.Locale.ROOT)
+            if (!key.matches(Regex("[a-z0-9-]+")) || headers.putIfAbsent(key, h.substring(end + 1).trim()) != null) return
         }
         val origin = "http://127.0.0.1:8743"
         if (headers["host"] != "127.0.0.1:${server.localPort}") return
@@ -367,7 +420,12 @@ class LibraryLink private constructor(private val context: Context) {
         }
         if (method == "OPTIONS") return respond(204)
         if (method !in listOf("GET","HEAD","POST") || headers.containsKey("transfer-encoding")) return respond(400)
-        val size = headers["content-length"]?.toLong() ?: 0L
+        if (method == "POST" && (path == "/pair" || path == "/api/study-profile") && headers["x-deutsch-profile"] != "1") return respond(403)
+        if (path.length > 2048 || path.any { it == '\\' || it == '#' } ||
+            path.substringBefore('?').contains("..")) return respond(400)
+        val size = headers["content-length"]?.let { it.toLongOrNull() ?: return respond(400) } ?: 0L
+        if (method == "POST" && path in setOf("/pair", "/api/study-profile") &&
+            headers["content-type"]?.substringBefore(';')?.trim() != "application/json") return respond(415)
         if (size !in 0..134217728L) return respond(413)
         try {
             if (path == "/pair" && method == "POST" && headers["origin"] == origin) {

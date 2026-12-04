@@ -1,0 +1,61 @@
+/* Browser glass surfaces use the palette of the Android app. Keep compositing
+   on the sticky header and the open Wi-Fi dialog, not on every lesson card. */
+@media screen and (forced-colors:none) and (prefers-contrast:no-preference) {
+  html:not([data-android-app]) {
+    --web-card:rgb(255 255 255 / .50);
+    --web-rail:rgb(248 250 252 / .74);
+    --web-sheen:rgb(255 255 255 / .44);
+    --web-rim:rgb(255 255 255 / .86);
+    --web-stroke:rgb(100 116 139 / .31);
+    --web-shadow:0 10px 28px rgb(15 23 42 / .09);
+    --web-red:rgb(220 38 38 / .12);
+    --web-gold:rgb(245 158 11 / .18);
+    --web-slate:rgb(100 116 139 / .13);
+  }
+  html.dark:not([data-android-app]) {
+    --web-card:rgb(17 24 39 / .58);
+    --web-rail:rgb(17 24 39 / .78);
+    --web-sheen:rgb(248 250 252 / .08);
+    --web-rim:rgb(248 250 252 / .17);
+    --web-stroke:rgb(148 163 184 / .30);
+    --web-shadow:0 12px 28px rgb(0 0 0 / .24);
+    --web-red:rgb(220 38 38 / .16);
+    --web-gold:rgb(245 158 11 / .16);
+    --web-slate:rgb(100 116 139 / .15);
+  }
+  html:not([data-android-app]) body {
+    background-image:
+      radial-gradient(ellipse 52% 26rem at 0 0,var(--web-slate),transparent 100%),
+      radial-gradient(ellipse 48% 29rem at 48% 0,var(--web-red),transparent 100%),
+      radial-gradient(ellipse 68% 33rem at 100% 0,var(--web-gold),transparent 100%);
+    background-repeat:no-repeat;
+    background-attachment:fixed;
+  }
+  html:not([data-android-app]) #platform-header,
+  html:not([data-android-app]) #wifi-dialog,
+  html:not([data-android-app]) .sound-options {
+    background-color:var(--web-rail)!important;
+    border-color:var(--web-stroke);
+    box-shadow:inset 0 1px 0 var(--web-rim),var(--web-shadow);
+  }
+  html:not([data-android-app]) :is(.platform-header-nav,.study-footer) {
+    background-color:var(--web-card)!important;
+  }
+  html:not([data-android-app]) #app-root :is([data-layout-card],.bg-white.rounded-2xl.border,
+    .focus-dashboard,.practice-sidebar,.practice-panel,.study-chart,.movie-study,.media-surface,
+    .card-face:not(.card-answer),.db-kpis > div) {
+    background-color:var(--web-card)!important;
+    border-color:var(--web-stroke)!important;
+    box-shadow:inset 0 1px 0 var(--web-rim),var(--web-shadow);
+  }
+  html:not([data-android-app]):not([data-tomato-session]):not([data-tomato-draining])
+  #app-root :is([data-layout-card].bg-white,.bg-white.rounded-2xl.border,.practice-sidebar,.study-chart) {
+    background-image:linear-gradient(148deg,var(--web-sheen),transparent 74%);
+  }
+  @supports (backdrop-filter:blur(12px)) or (-webkit-backdrop-filter:blur(12px)) {
+    html:not([data-android-app]) :is(#platform-header,#wifi-dialog) {
+      -webkit-backdrop-filter:blur(15px) saturate(125%);
+      backdrop-filter:blur(15px) saturate(125%);
+    }
+  }
+}

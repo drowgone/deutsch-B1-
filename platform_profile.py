@@ -1,6 +1,7 @@
 """Shared study profile for the loopback server."""
 import hashlib
 import json
+import math
 import os
 import sqlite3
 import obsidian_lessons
@@ -162,16 +163,68 @@ def merge(before, value, current, path, initial):
     return current if initial else value
 
 
-def apply_profile(payload):
+_UNSAFE_KEYS = {"__proto__", "constructor", "prototype"}
+
+
+def checked_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result or key in _UNSAFE_KEYS:
+            raise ValueError("Invalid profile field")
+        result[key] = value
+    return result
+
+
+def validate_update(payload):
+    if not isinstance(payload, dict) or not payload.keys() <= {"token", "changes", "initial"}:
+        raise ValueError("Invalid profile update")
     token, changes = payload["token"], payload["changes"]
-    if not isinstance(token, str) or not 1 <= len(token) <= 100 or not isinstance(changes, list):
+    if (not isinstance(token, str) or not 1 <= len(token) <= 100
+            or not isinstance(changes, list) or len(changes) > 50_000
+            or ("initial" in payload and type(payload["initial"]) is not bool)):
         raise ValueError("Invalid profile update")
     for change in changes:
+        if not isinstance(change, dict) or not change.keys() <= {"path", "before", "value"}:
+            raise ValueError("Invalid profile change")
         path = change["path"]
-        if not isinstance(path, list) or not 1 <= len(path) <= 16 or not all(isinstance(k, str) for k in path):
+        if (not isinstance(path, list) or not 1 <= len(path) <= 16
+                or not all(isinstance(k, str) and 0 < len(k) <= 1024 and k not in _UNSAFE_KEYS for k in path)
+                or path[0] not in SECTIONS):
             raise ValueError("Invalid profile path")
-        if path[0] not in SECTIONS or any(k in {"__proto__", "constructor", "prototype"} for k in path):
+        if len(path) == 1 and "value" in change and not isinstance(change["value"], dict):
             raise ValueError("Invalid profile section")
+    # Bound work before SQLite or recursive merge, including nested 'before' objects.
+    stack = [(iter((payload,)), 0)]
+    nodes = 0
+    while stack:
+        items, depth = stack[-1]
+        value = next(items, MISSING)
+        if value is MISSING:
+            stack.pop()
+            continue
+        nodes += 1
+        if depth > 40 or nodes > 1_500_000:
+            raise ValueError("Profile structure too large")
+        if isinstance(value, dict):
+            if any(not isinstance(k, str) or len(k) > 1024 or k in _UNSAFE_KEYS for k in value):
+                raise ValueError("Invalid profile field")
+            stack.append((iter(value.values()), depth + 1))
+        elif isinstance(value, list):
+            stack.append((iter(value), depth + 1))
+        elif isinstance(value, float) and not math.isfinite(value):
+            raise ValueError("Invalid number")
+
+
+def apply_profile(payload, *, mobile=False):
+    validate_update(payload)
+    token, changes = payload["token"], payload["changes"]
+    if mobile:
+        changes = [c for c in changes if c["path"][:1] != ["workspace"] and c["path"] != ["state", "activeTab"]]
+        changes = [
+            {k: {dk: dv for dk, dv in v.items() if dk != "activeTab"}
+             if k in {"before", "value"} and isinstance(v, dict) else v for k, v in c.items()}
+            if c["path"] == ["state"] else c for c in changes
+        ]
     with closing(connect()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         if db.execute("SELECT 1 FROM applied WHERE token = ?", (token,)).fetchone():

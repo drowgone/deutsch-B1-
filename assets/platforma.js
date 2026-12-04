@@ -1015,13 +1015,19 @@
         safe.customLessons = safe.customLessons.map((item, i) => {
           if (!item || typeof item !== "object" || Array.isArray(item)) throw Error("invalid lesson");
           const fallbackId = Number.isSafeInteger(Number(item.id)) && Number(item.id) > 0 ? Number(item.id) : i + 1;
-          const normalized = normalizeLessonObj(item, fallbackId);
-          if (typeof item.sourceJson === "string") normalized.sourceJson = item.sourceJson;
+          const allowed = DeutschImportGuard.lesson(item,"Zaxiradagi dars "+(i+1));
+          const normalized = normalizeLessonObj(allowed, fallbackId);
+          if (typeof item.sourceJson === "string") {
+            try {
+              normalized.sourceJson = JSON.stringify(DeutschImportGuard.lesson(
+                DeutschImportGuard.parse(item.sourceJson,"lesson"),"Zaxiradagi dars manbasi"));
+            } catch { /* A stale raw source is not required to restore the normalized lesson. */ }
+          }
           return normalized;
         });
         safe.customWords = safe.customWords.map((word, i) => {
           if (!word || typeof word !== "object" || Array.isArray(word)) throw Error("invalid word");
-          const normalized = normalizeImportedWord(word, "cw_restored_" + i);
+          const normalized = normalizeImportedWord(DeutschImportGuard.word(word,"Zaxiradagi so‘z "+(i+1)), "cw_restored_" + i);
           if (!normalized) return null;
           normalized.lessonId = null;
           normalized.level = lessonText(word.level) || "Shaxsiy";
@@ -1029,13 +1035,15 @@
         }).filter(Boolean);
         safe.customReadingTexts = safe.customReadingTexts.map((rt, i) => {
           if (!rt || typeof rt !== "object" || Array.isArray(rt)) throw Error("invalid reading");
-          const normalized = normalizeLessonReading(rt, "restored_" + i, lessonText(rt.level) || "A1.2", lessonText(rt.title));
+          const safeReading=DeutschImportGuard.reading(rt,"Zaxiradagi matn "+(i+1));
+          const normalized = normalizeLessonReading(safeReading, "restored_" + i, lessonText(safeReading.level) || "A1.2", lessonText(safeReading.title));
           if (normalized && Number.isSafeInteger(Number(rt.lessonDay)) && Number(rt.lessonDay) > 0) normalized.lessonDay = Number(rt.lessonDay);
           return normalized;
         }).filter(Boolean);
         safe.customGoetheTasks = safe.customGoetheTasks.map((gt, i) => {
           if (!gt || typeof gt !== "object" || Array.isArray(gt)) throw Error("invalid goethe");
-          return normalizeLessonGoethe(gt, "restored_" + i, lessonText(gt.level) || "A1");
+          const safeTask=DeutschImportGuard.goethe(gt,"Zaxiradagi Goethe topshirig‘i "+(i+1));
+          return normalizeLessonGoethe(safeTask, "restored_" + i, lessonText(safeTask.level) || "A1");
         }).filter(Boolean);
         const annotations = {};
         for (const [wid, note] of Object.entries(safe.wordAnnotations)) {
@@ -2503,28 +2511,23 @@
       if(!unique.length)throw Error("Bu dars allaqachon mavjud. Qayta qo‘shilmadi.");
       return unique;
     }
-    function parseScheduleLessonText(rawText) {
+    function parseScheduleLessonText(rawText,{jsonOnly=false}={}) {
+      DeutschImportGuard.checkSize(rawText,'lesson');
       const trimmed = rawText.trim();
       if (!trimmed) throw new Error("Matn bo'sh.");
 
-      // 1) Try JSON extraction (direct JSON or inside ```json ... ```)
-      const jsonFence = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-      const candidate = jsonFence ? jsonFence[1].trim() : trimmed;
-      if (candidate.startsWith("{") || candidate.startsWith("[")) {
-        const parsed = JSON.parse(candidate);
-        const list = Array.isArray(parsed?.lessons) ? parsed.lessons : Array.isArray(parsed) ? parsed : [parsed];
+      // Files and clipboard JSON share the same bounded parser and allowlist.
+      const candidate = DeutschImportGuard.candidate(trimmed);
+      if (jsonOnly || candidate.startsWith("{") || candidate.startsWith("[") || candidate!==trimmed) {
+        const list = DeutschImportGuard.lessons(DeutschImportGuard.parse(candidate,'lesson'));
         const nextId = Number(getAllLessons().at(-1).id) + 1;
-        if (list.some(item => item && typeof item === "object" && "de" in item && !("words" in item)))
-          throw new Error("Bu so‘zlar ro‘yxati. «Ommaviy so‘zlar» bo‘limidan yuklang.");
-        if (!list.length || list.some(lesson => !lesson || typeof lesson !== "object" || Array.isArray(lesson)))
-          throw new Error("JSON ichida dars obyekti bo‘lishi kerak.");
         const reserved = new Set(list.map(l => Number(l.id)));
         let next = nextId;
         const lessons = uniqueLessonImports(list.map(raw => {
           while (reserved.has(next)) next++;
           const lesson = normalizeLessonObj(raw,next);
           if (lesson.id === next) next++;
-          // Retain fields outside the current lesson schema for backups and future readers.
+          // Keep only the validated projection, never the original untrusted JSON.
           if (window.androidBase) lesson.sourceJson = JSON.stringify(raw);
           return lesson;
         }));
@@ -2587,7 +2590,7 @@
       }
 
       const introParagraphs = trimmed.split(/\n\n+/).filter(p => !p.startsWith("#") && !/^\d+\./.test(p.trim())).slice(0, 3);
-      return [normalizeLessonObj({
+      return [normalizeLessonObj(DeutschImportGuard.lesson({
         id: parsedId,
         level: parsedLevel,
         title: parsedTitle,
@@ -2598,7 +2601,7 @@
         })),
         words,
         exercises
-      })];
+      }))];
     }
 
     function lessonText(value) {
@@ -5071,8 +5074,8 @@
                           <div class="p-4 rounded-xl border ${!hasPicked ? 'bg-slate-50 border-slate-200' : ok ? 'bg-emerald-50/60 border-emerald-200' : 'bg-rose-50/60 border-rose-200'} flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <div class="text-sm font-semibold text-slate-900">${idx + 1}. ${esc(item.q)}</div>
                             <div class="flex items-center gap-2 shrink-0">
-                              <button type="button" data-action="answer-reading" data-key="${key}" data-val="true" data-correct="${item.ans === true}" class="px-3.5 py-1.5 rounded-lg text-xs font-bold border transition ${picked === true ? (ok ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-rose-600 text-white border-rose-600') : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'}">Richtig</button>
-                              <button type="button" data-action="answer-reading" data-key="${key}" data-val="false" data-correct="${item.ans === false}" class="px-3.5 py-1.5 rounded-lg text-xs font-bold border transition ${picked === false ? (ok ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-rose-600 text-white border-rose-600') : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'}">Falsch</button>
+                              <button type="button" data-action="answer-reading" data-key="${esc(key)}" data-val="true" data-correct="${item.ans === true}" class="px-3.5 py-1.5 rounded-lg text-xs font-bold border transition ${picked === true ? (ok ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-rose-600 text-white border-rose-600') : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'}">Richtig</button>
+                              <button type="button" data-action="answer-reading" data-key="${esc(key)}" data-val="false" data-correct="${item.ans === false}" class="px-3.5 py-1.5 rounded-lg text-xs font-bold border transition ${picked === false ? (ok ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-rose-600 text-white border-rose-600') : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'}">Falsch</button>
                             </div>
                           </div>
                         `;
@@ -7101,10 +7104,13 @@
         const file = picker.files[0];
         if (!file) return;
         try {
-          const json = await file.text();
-          JSON.parse(json);
-          document.getElementById(picker.dataset.jsonTarget).value = json;
-        } catch { showToast("JSON faylini o‘qib bo‘lmadi. Formatini tekshiring.","error"); }
+          const kind=picker.dataset.jsonTarget==='bulk-words-input'?'words':'lesson';
+          const {raw,value}=await DeutschImportGuard.read(file,kind);
+          if(kind==='words')DeutschImportGuard.words(value);
+          else DeutschImportGuard.lessons(value);
+          document.getElementById(picker.dataset.jsonTarget).value=raw;
+          showToast("JSON tekshirildi. Saqlash uchun import tugmasini bosing.","success");
+        } catch(err) { showToast(err.message || "JSON fayli tekshiruvdan o‘tmadi.","error"); }
         picker.value = '';
       });
     }
@@ -7163,14 +7169,13 @@
     document.getElementById("import-bulk-words-btn").addEventListener("click", () => {
       const raw = document.getElementById("bulk-words-input").value.trim();
       if (!raw) return;
-      if (/^(?:\x60{3}(?:json)?\s*)?\{/i.test(raw)) {
-        showToast("Dars JSON faylini «Jadval darsi» bo‘limidan kiriting.", "warn");
-        return;
-      }
       try {
+        DeutschImportGuard.checkSize(raw,'words');
+        const candidate=DeutschImportGuard.candidate(raw);
         let newWords = [];
-        if (raw.startsWith("[")) {
-          const arr = JSON.parse(raw);
+        if (candidate.startsWith("{"))throw Error("Dars JSON faylini «Jadval darsi» bo‘limidan kiriting.");
+        if (candidate.startsWith("[") || candidate!==raw) {
+          const arr = DeutschImportGuard.words(DeutschImportGuard.parse(candidate,'words'));
           newWords = arr.map((w,i) => {
             const word = normalizeImportedWord(w,`bw_${Date.now()}_${i}`);
             return word && {...word,lessonId:w.lessonId || null,level:w.level || "Import"};
@@ -7208,6 +7213,9 @@
             }
           });
         }
+        // CSV shares the same word data projection before it touches saved state.
+        if(candidate===raw&&!candidate.startsWith("[")&&newWords.length)
+          newWords=DeutschImportGuard.words(newWords).map(word=>({...word,lessonId:word.lessonId||null}));
         if (!newWords.length) {
           showToast("Yaroqli so'zlar topilmadi.", "warn");
           return;
@@ -7280,11 +7288,17 @@
           }
           const backup = await checkpointProfile();
           if (full) {
-            const frame = document.createElement('iframe'), form = document.createElement('form');
-            frame.name = 'project-backup-' + Date.now(); frame.hidden = form.hidden = true;
-            form.target = frame.name; form.method = 'POST'; form.action = '/api/project-backup';
-            const input = document.createElement('input'); input.name = 'profile'; input.type = 'hidden'; input.value = JSON.stringify(backup.profile);
-            form.append(input); document.body.append(frame,form); form.submit(); form.remove();
+            const ticket = await fetch('/api/project-backup-ticket',{
+              method:'POST', headers:{'X-Deutsch-Profile':'1','Content-Type':'application/json'},
+              body:JSON.stringify(backup.profile.workspace.backupResume), cache:'no-store'
+            });
+            if (!ticket.ok) throw Error('To‘liq arxiv yuklashga tayyorlanmadi.');
+            const {url} = await ticket.json();
+            if (typeof url !== 'string' || !/^\/api\/project-backup-download\/[A-Za-z0-9_-]{32}$/.test(url))
+              throw Error('Zaxira yuklash manzili noto‘g‘ri.');
+            const link=document.createElement('a');
+            link.href=url; link.download='Deutsch-B1.tar';
+            document.body.append(link); link.click(); link.remove();
           } else {
             backup.sha256 = await backupDigest(backup);
             const url = URL.createObjectURL(new Blob([JSON.stringify(backup)],{type:'application/json'}));
@@ -7297,10 +7311,7 @@
       });
     }
     async function readBackup(file) {
-      const data = JSON.parse(await file.text(),(key,value)=>{
-        if (['__proto__','prototype','constructor'].includes(key)) throw Error('Zaxirada nomaqbul kalit bor.');
-        return value;
-      });
+      const {value:data}=await DeutschImportGuard.read(file,'backup');
       if (!record(data) || (data.version !== undefined && (!Number.isInteger(data.version) || data.version < 1 || data.version > 5))) throw Error('Zaxira formati tanilmadi.');
       const modern = data.version === 5, p = modern ? data.profile : data;
       if (modern && (data.format !== backupFormat || !record(p) || !record(p.state) || !record(p.workspace?.positions) || !record(p.movie) || !record(p.subtitles) || !['flow','line','word'].includes(p.captions) || data.sha256 !== await backupDigest(data))) throw Error('Zaxira chala yoki o‘zgargan. Profilga o‘zgarish kiritilmadi.');

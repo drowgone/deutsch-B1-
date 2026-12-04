@@ -30,15 +30,19 @@ class QrEnrollmentTests(unittest.TestCase):
         token = "3a" * 32
         ident = hashlib.sha256(token.encode()).hexdigest()
         challenge = "fa" * 16
-        row = {"id": ident, "name": "Phone", "qr": challenge, "scanned": False}
-        with patch.multiple(link, devices={}, candidate=row, download=None,
+        row = {"id": ident, "name": "Phone", "address": "192.168.1.5", "qr": challenge, "scanned": False}
+        with patch.multiple(link, devices={}, candidates={ident: row}, download=None,
                             expires=time.monotonic() + 30), patch.object(link, "save_devices") as save:
             early = DesktopRequest({"action": "approve", "id": ident})
             link.desktop(early)
             self.assertEqual(early.status, 409)
             save.assert_not_called()
 
-            self.assertTrue(link.accept_pair_scan(token, challenge))
+            self.assertFalse(link.accept_pair_scan(token, challenge, "192.168.1.7"))
+            self.assertTrue(link.accept_pair_scan(token, challenge, "192.168.1.5"))
+            status = DesktopRequest({"action": "status"})
+            link.desktop(status)
+            self.assertNotIn("qr", json.loads(status.wfile.getvalue())["candidate"])
             confirmed = DesktopRequest({"action": "approve", "id": ident})
             link.desktop(confirmed)
             self.assertEqual(confirmed.status, 200)
@@ -47,8 +51,8 @@ class QrEnrollmentTests(unittest.TestCase):
     def test_expired_challenge_cannot_be_confirmed(self):
         token = "4b" * 32
         ident = hashlib.sha256(token.encode()).hexdigest()
-        row = {"id": ident, "qr": "cb" * 16, "scanned": False}
-        with patch.multiple(link, devices={}, candidate=row,
+        row = {"id": ident, "address": "192.168.1.5", "qr": "cb" * 16, "scanned": False}
+        with patch.multiple(link, devices={}, candidates={ident: row},
                             expires=time.monotonic() - 1):
-            self.assertFalse(link.accept_pair_scan(token, row["qr"]))
+            self.assertFalse(link.accept_pair_scan(token, row["qr"], "192.168.1.5"))
             self.assertFalse(row["scanned"])

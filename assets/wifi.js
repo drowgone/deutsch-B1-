@@ -1,4 +1,33 @@
-function openWifi(){
+function wifiSpeedMarkup(){
+  return `<aside class="wifi-transfer" data-wifi-throughput aria-label="Ma’lumot almashinuvi tezligi" hidden>
+    <h3>Almashinuv tezligi</h3>
+    <dl><div><dt>↑ Jo‘natish</dt><dd data-speed-send>—</dd></div>
+        <div><dt>↓ Qabul qilish</dt><dd data-speed-receive>—</dd></div></dl>
+    <p data-speed-note>Tezlik aniqlanmoqda…</p>
+  </aside>`;
+}
+function wifiRate(bytes){
+  if(!Number.isFinite(bytes) || bytes<0)return '—';
+  if(bytes>=1_000_000)return (bytes/1_000_000).toFixed(2).replace('.',',')+' MB/s';
+  if(bytes>=1000)return (bytes/1000).toFixed(1).replace('.',',')+' kB/s';
+  return Math.round(bytes)+' B/s';
+}
+function paintWifiSpeed(panel,connected,sample,phone=false){
+  const q=s=>panel.querySelector(s);
+  const box=q('[data-wifi-throughput]');
+  box.hidden=!connected;
+  if(!connected)return;
+  const send=phone?sample?.toComputer:sample?.toPhone;
+  const receive=phone?sample?.toPhone:sample?.toComputer;
+  const set=(selector,value)=>{const el=q(selector);if(el.textContent!==value)el.textContent=value;};
+  set('[data-speed-send]',wifiRate(send));
+  set('[data-speed-receive]',wifiRate(receive));
+  const valid=Number.isFinite(send)&&Number.isFinite(receive);
+  set('[data-speed-note]',valid
+    ?send===0&&receive===0?'Hozir ma’lumot almashilmayapti.':'So‘nggi 3 soniyadagi haqiqiy almashinuv.'
+    :'Tezlik ma’lumoti hozircha mavjud emas.');
+}
+function openWifi({manual=false}={}){
   if(document.querySelector('#wifi-dialog'))return;
   const phone=Boolean(window.androidBase), panel=document.createElement('dialog');
   panel.id='wifi-dialog';
@@ -13,16 +42,25 @@ function openWifi(){
       <details data-checksum hidden><summary>APK faylini tekshirish · SHA-256</summary><small style="overflow-wrap:anywhere"></small></details>
     </figure>
     <details hidden><summary>IP manzilini qo‘lda kiritish</summary><input aria-label="Kompyuter IP manzili" inputmode="decimal" placeholder="192.168.…"></details>
+    <div data-candidates hidden></div>
     <img hidden data-pair-image alt="Telefonni juftlash QR kodi" style="margin:auto;max-width:100%">
     <button hidden data-scan style="width:100%;padding:12px;border-radius:12px;background:#fbbf24;color:#0f172a;font-weight:700">QR kodni skanerlash</button>
     <video hidden playsinline muted style="width:100%;max-height:35vh;border-radius:12px"></video>
     <strong data-code hidden></strong>
     <p role="status"></p>
     <button data-action-wifi></button>
-    <section></section>`;
+    <section></section>
+    ${phone?'':wifiSpeedMarkup()}`;
   document.body.append(panel);
   const q=s=>panel.querySelector(s), btn=q('[data-action-wifi]'), info=q('[data-info]'), status=q('[role=status]'), code=q('[data-code]');
-  let action=phone?'search':'open',current,timer,windowOpen=false,busy=false,deviceList='';
+  const heading=q('#wifi-heading');
+  const desktopHasLink=['connected','waiting'].includes(document.querySelector('#wifi-link').dataset.connection);
+  if(phone && manual)heading.textContent='Kompyuterni topish';
+  if(!phone){
+    btn.hidden=true;
+    status.textContent='Ulanish tekshirilmoqda…';
+  }
+  let action=phone?'search':'open',current,selectedId='',timer,windowOpen=false,busy=false,deviceList='',candidateList='';
   info.textContent=phone?'Kompyuterda Wi-Fi → Telefon ulashni bosing. Ikkala qurilma bir tarmoqda bo‘lsin.':'Kompyuter va telefonni bir Wi-Fi tarmog‘iga yoki telefon hotspotiga ulang.';
   q('details:not([data-checksum])').hidden=!phone;
   btn.textContent=phone?'Kompyuterni topish':'Telefon ulash';
@@ -113,15 +151,36 @@ function openWifi(){
         }
         return;
       }
-      current=r.candidate;
+      const candidatesBox=q('[data-candidates]');
+      const candidates=Array.isArray(r.candidates)?r.candidates:(r.candidate?[r.candidate]:[]);
+      current=candidates.find(c=>c.id===selectedId)||candidates[0]||null;
+      selectedId=current?.id||'';
       windowOpen=r.seconds>0;
       action=current?'approve':windowOpen?'close':'open';
       code.hidden=true;
-      pairImage.hidden=!current;
+      pairImage.hidden=!current || current.scanned;
+      const candKey=JSON.stringify([candidates.map(c=>[c.id,c.name,c.address]),selectedId,windowOpen]);
+      if(candKey!==candidateList){
+        candidateList=candKey;
+        candidatesBox.replaceChildren();
+        candidatesBox.hidden=!candidates.length || !windowOpen;
+        for(const item of candidates){
+          const row=document.createElement('div'),pick=document.createElement('button'),reject=document.createElement('button');
+          pick.type='button';reject.type='button';
+          pick.className='wifi-cand-pick';reject.className='wifi-cand-reject';
+          pick.setAttribute('aria-pressed',String(item.id===selectedId));
+          pick.textContent=item.name+' · '+item.address;
+          pick.onclick=()=>{selectedId=item.id;run('status');};
+          reject.textContent='Rad etish';
+          reject.onclick=()=>run('reject',item.id);
+          row.append(pick,reject);
+          candidatesBox.append(row);
+        }
+      }
       if(current){
         btn.textContent='Telefonni tasdiqlash';
         info.textContent=current.scanned?'QR kod skanerlandi. Telefoningizni tasdiqlang.':'Telefonda QR kodni skanerlang. Tasdiqlash tugmasi shundan keyin ochiladi.';
-        if(pairImage.dataset.key!==payload(current)){
+        if(!current.scanned && pairImage.dataset.key!==payload(current)){
           const {default:qrcode}=await import('./qr-code.js');
           const image=qrcode(0,'M');
           image.addData(payload(current));image.make();
@@ -136,9 +195,15 @@ function openWifi(){
       }
       status.textContent=windowOpen?[current?.name||'Telefon kutilmoqda',r.ip,r.seconds+' s'].join(' · '):
         task==='approve'?'Ruxsat berildi. Telefon avtomatik ulanadi.':task==='revoke'?'Ruxsat bekor qilindi.':'';
-      const paired=Object.keys(r.devices).length>0, qr=q('[data-install]');
+      const devices=r.devices||{}, paired=Object.keys(devices).length>0, qr=q('[data-install]');
+      const connected=!!r.connected;
+      paintWifiSpeed(panel,connected,r.throughput);
+      heading.textContent=connected?'Ulangan qurilmalar':(paired||windowOpen)?'Ulanish kutilmoqda':'Telefon ulash';
       btn.hidden=paired;
-      if(paired)info.textContent='Bitta telefon juftlangan. Boshqasini ulash uchun avval shu telefonni uzing.';
+      if(paired)info.textContent=connected
+        ?'Telefon platformaga ulangan. Boshqa telefon ulash uchun avval shu telefonni uzing.'
+        :'Telefon juftlangan, lekin hozir ulanmagan. Ikkala qurilma bir xil Wi-Fi tarmog‘ida bo‘lsin.';
+      q('section').setAttribute('aria-label',connected?'Ulangan qurilmalar':'Juftlangan qurilmalar');
       q('[data-checksum]').hidden=!r.sha256;
       q('[data-checksum] small').textContent=r.sha256||'';
       q('[data-certificate]').textContent=r.certificate?.toUpperCase().match(/.{4}/g)?.join(' ')||'';
@@ -153,12 +218,17 @@ function openWifi(){
       if(!paired && !windowOpen && !r.download)
         status.textContent=!('download' in r)?'Serverning eski versiyasi ishlayapti. Server yangilangach Wi-Fi oynasini qayta oching.':
           'QR kodni yangilash uchun oynani qayta oching. Kompyuter mahalliy tarmoqqa ulangan bo‘lsin.';
-      if(JSON.stringify(r.devices)!==deviceList){
-        deviceList=JSON.stringify(r.devices);
+      const deviceKey=JSON.stringify([devices,connected]);
+      if(deviceKey!==deviceList){
+        deviceList=deviceKey;
         q('section').replaceChildren();
-        for(const [id,name] of Object.entries(r.devices)){
+        for(const [id,name] of Object.entries(devices)){
           const row=document.createElement('div'),remove=document.createElement('button');
-          row.textContent=name;
+          const desc=document.createElement('span'), state=document.createElement('small');
+          desc.textContent=name;
+          state.textContent=connected?'Ulangan':'Ulanish kutilmoqda';
+          state.dataset.peerState=connected?'connected':'waiting';
+          desc.append(state);row.append(desc);
           remove.textContent='Uzish';
           remove.onclick=()=>{
             if(remove.textContent==='Uzish'){remove.textContent='Tasdiqlash';setTimeout(()=>remove.textContent='Uzish',4000);}
@@ -167,7 +237,7 @@ function openWifi(){
           row.append(remove);q('section').append(row);
         }
       }
-      if(panel.open && (windowOpen || r.download))timer=setTimeout(()=>run('status'),windowOpen?800:3000);
+      if(panel.open && (paired || windowOpen || r.download))timer=setTimeout(()=>run('status'),windowOpen?800:connected?1000:3000);
     }catch{
       if(phone && task==='confirm' && qrScanned && panel.open && performance.now()<deadline){
         timer=setTimeout(()=>run('confirm'),2200);
@@ -176,6 +246,7 @@ function openWifi(){
       if(phone && task==='confirm'){
         qrScanned=false;action='search';scan.hidden=true;btn.hidden=false;btn.textContent='Qayta qidirish';
       }
+      if(!phone){paintWifiSpeed(panel,false);btn.hidden=false;btn.textContent='Qayta tekshirish';if(!current)action=task==='install'?'install':'status';}
       status.textContent=phone?(task==='confirm'?'Vaqt tugadi. Kompyuterda yangi QR kodni oching.':'Kompyuter topilmadi. Juftlashni qayta oching yoki IP manzilini kiriting.'):
         'Serverni va juftlash vaqtini tekshiring. Qayta ulash uchun oynani qayta oching.';
     }finally{busy=false;btn.disabled=!phone && !!current && !current.scanned;}
@@ -190,18 +261,105 @@ function openWifi(){
     panel.remove();
   };
   panel.showModal();
-  run(phone?'search':'install');
+  if(!phone || !manual)run(phone?'search':desktopHasLink?'status':'install');
 }
 document.querySelector('#wifi-link').onclick=openWifi;
 
-function paintLink(connected, network){
-  const status=connected?'connected':network?'waiting':'offline';
-  const peer=window.androidBase?'Kompyuter':'Telefon';
-  const label=connected?peer+' ulangan':network?peer+' kutilmoqda':'Wi-Fi aloqasi yo‘q';
+let phoneLink={status:'offline'};
+function phoneLinkState(connected,link){
+  return {
+    status:connected?'connected':link?.paired?'waiting':'offline',
+    computer:link?.computer||'',
+    deviceName:link?.deviceName||'',
+    wifi:link?.wifi
+  };
+}
+function openPhoneLink(){
+  if(document.querySelector('#wifi-dialog'))return;
+  if(phoneLink.status==='offline')return openWifi({manual:true});
+  const panel=document.createElement('dialog');
+  panel.id='wifi-dialog';
+  panel.setAttribute('aria-labelledby','wifi-heading');
+  panel.innerHTML=`
+    <div><h2 id="wifi-heading"></h2><button type="button" data-close aria-label="Yopish">×</button></div>
+    <p data-info role="status"></p>
+    <ul data-link-peers aria-label="Ulangan qurilmalar"><li data-computer></li><li data-phone></li></ul>
+    ${wifiSpeedMarkup()}
+    <button type="button" data-action-wifi>Ulanishni tekshirish</button>`;
+  const q=s=>panel.querySelector(s);
+  let speedCancel=null, speedSample;
+  async function pollSpeed(){
+    if(speedCancel || !panel.open || document.hidden || phoneLink.status!=='connected')return;
+    const controller=new AbortController();
+    speedCancel=controller;
+    const timer=setTimeout(()=>controller.abort(),3200);
+    try{
+      const response=await fetch(androidBase+'/api/link-throughput',{signal:controller.signal,cache:'no-store'});
+      if(!response.ok)throw Error('Speed unavailable');
+      speedSample=await response.json();
+    }catch{speedSample=undefined;}
+    finally{clearTimeout(timer);speedCancel=null;}
+    if(panel.open)paintWifiSpeed(panel,phoneLink.status==='connected',speedSample,true);
+  }
+  const refresh=()=>{
+    renderPhoneLink(panel);
+    if(phoneLink.status!=='connected'){speedCancel?.abort();speedSample=undefined;}
+    paintWifiSpeed(panel,phoneLink.status==='connected',speedSample,true);
+    pollSpeed();
+  };
+  document.addEventListener('phone-link-change',refresh);
+  q('[data-action-wifi]').onclick=()=>{
+    if(phoneLink.status==='offline'){
+      panel.close();
+      panel.remove();
+      openWifi({manual:true});
+    }else checkLink();
+  };
+  q('[data-close]').onclick=()=>panel.close();
+  const speedTimer=setInterval(pollSpeed,1000);
+  panel.onclose=()=>{
+    clearInterval(speedTimer);
+    speedCancel?.abort();
+    document.removeEventListener('phone-link-change',refresh);
+    panel.remove();
+  };
+  refresh();
+  document.body.append(panel);
+  panel.showModal();
+  pollSpeed();
+  checkLink();
+}
+function renderPhoneLink(panel){
+  const {status,computer,deviceName,wifi}=phoneLink;
+  const connected=status==='connected', waiting=status==='waiting';
+  const q=s=>panel.querySelector(s);
+  const set=(selector,value)=>{
+    const el=q(selector);
+    if(el.textContent!==value)el.textContent=value;
+  };
+  set('#wifi-heading',connected?'Ulangan qurilmalar':waiting?'Ulanish kutilmoqda':'Kompyuterni topish');
+  set('[data-info]',connected?'Telefoningiz kompyuterga ulangan.':waiting
+    ?(wifi?'Kompyuterdagi platforma ochiq va bir xil Wi-Fi tarmog‘ida ekanini tekshiring.':
+      'Kompyuterga ulanish uchun telefonda Wi-Fi yoki hotspotni yoqing.')
+    :'Saqlangan ulanish yo‘q. Kompyuterni qayta qidirishingiz mumkin.');
+  q('[data-link-peers]').hidden=!connected;
+  set('[data-computer]',connected?'Kompyuter'+(computer?' · '+computer:''):'');
+  set('[data-phone]',connected?(deviceName||'Telefon')+' · Shu telefon':'');
+  set('[data-action-wifi]',status==='offline'?'Kompyuterni topish':'Ulanishni tekshirish');
+}
+function paintLink(connected, network, pending=false){
+  const phone=Boolean(window.androidBase);
+  const status=phone?phoneLink.status:connected?'connected':pending?'waiting':network?'ready':'offline';
+  const label=phone
+    ?({connected:'Ulangan qurilmalar',waiting:'Ulanish kutilmoqda',offline:'Kompyuterni topish'})[status]
+    :({connected:'Ulangan qurilmalar',waiting:'Ulanish kutilmoqda',ready:'Telefon ulash',offline:'Wi-Fi aloqasi yo‘q'})[status];
   document.querySelectorAll('#wifi-link,[data-wifi],[data-link-indicator]').forEach(button=>{
     button.dataset.connection=status;
     button.title=label;
-    button.setAttribute('aria-label','Wi-Fi orqali ulash · '+label);
+    button.setAttribute('aria-label','Wi-Fi · '+label);
+    const visible=button.querySelector('[data-wifi-label]');
+    const short=({connected:'Ulangan',waiting:'Kutish',ready:'Ulash',offline:'Oflayn'})[status];
+    if(visible && visible.textContent!==short)visible.textContent=short;
   });
   document.querySelectorAll('[data-link-description]').forEach(el=>el.textContent=label);
 }
@@ -209,11 +367,11 @@ let checkingLink=false;
 async function checkLink(){
   if(document.hidden || checkingLink)return;
   checkingLink=true;
-  let network=false,connected=false;
+  let network=false,connected=false,link,pending=false;
   try{
     const signal=AbortSignal.timeout(4500);
     if(window.androidBase){
-      const link=JSON.parse(prompt('deutsch-android',JSON.stringify({action:'library'})));
+      link=JSON.parse(prompt('deutsch-android',JSON.stringify({action:'library'})));
       network=link.wifi;
       if(network && link.paired){
         const response=await fetch(androidBase+'/api/movies',{method:'HEAD',signal,cache:'no-store'});
@@ -225,11 +383,19 @@ async function checkLink(){
       const status=await response.json();
       network=!!status.ip && navigator.onLine;
       connected=status.connected;
+      pending=!!status.seconds || Object.keys(status.devices||{}).length>0;
     }
   }catch{}
   finally{
     checkingLink=false;
-    paintLink(connected,network);
+    if(window.androidBase && link){
+      const next=phoneLinkState(connected,link);
+      if(JSON.stringify(next)!==JSON.stringify(phoneLink)){
+        phoneLink=next;
+        document.dispatchEvent(new Event('phone-link-change'));
+      }
+    }
+    paintLink(connected,network,pending);
     window.androidLinkStatus?.(connected);
   }
 }

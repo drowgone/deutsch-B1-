@@ -24,4 +24,44 @@
 #wifi-dialog [hidden] { display:none!important }
 #wifi-dialog [data-install] { margin:.8rem 0; text-align:center; font-size:.82rem; line-height:1.5 }
 #wifi-dialog [data-install] img { display:block; margin:0 auto .65rem; max-width:100%; border-radius:.8rem; outline:1px solid #94a3b855; image-rendering:pixelated }
+#wifi-dialog [data-candidates]:not([hidden]) { display:grid; gap:6px; margin:8px 0 }
+#wifi-dialog [data-candidates] div { display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:10px; border:1px solid #94a3b840 }
+#wifi-dialog .wifi-cand-pick { flex:1; text-align:left; font-size:12px; font-weight:700 }
+#wifi-dialog .wifi-cand-pick[aria-pressed=true] { color:#d97706 }
+#wifi-dialog .wifi-cand-reject { font-size:11px; font-weight:700; color:#be123c; padding:4px 6px }
+.dark #wifi-dialog .wifi-cand-reject { color:#fda4af }
 #wifi-dialog { max-height:90dvh; overflow:auto }
+
+#wifi-dialog [data-link-peers] { display:grid; gap:.45rem; margin:.75rem 0; padding:0; list-style:none }
+#wifi-dialog [data-link-peers] li { border:1px solid var(--border-color); border-radius:12px; padding:.7rem .8rem; background:var(--bg-subtle); overflow-wrap:anywhere }
+
+#wifi-link { --wifi-dot:#fff; position:relative; font-weight:700; font-size:.72rem }
+#wifi-link[data-connection=connected] { --wifi-dot:#22c55e }
+#wifi-link[data-connection=waiting] { --wifi-dot:#f59e0b }
+#wifi-link[data-connection=ready] svg { color:var(--text-main) }
+#wifi-link:focus-visible { outline:2px solid #d97706;outline-offset:2px }
+#wifi-link .wifi-state-dot { width:8px;height:8px;position:absolute;top:4px;right:4px;border-radius:50%;
+  background:var(--wifi-dot);outline:1px solid #64748b99;pointer-events:none }
+#wifi-link [data-wifi-label] { padding-inline-end:4px }
+#wifi-dialog [data-peer-state] { display:block; color:var(--text-muted); font-weight:700 }
+#wifi-dialog [data-peer-state=connected] { color:#15803d }
+.dark #wifi-dialog [data-peer-state=connected] { color:#86efac }
+#wifi-dialog [data-peer-state=waiting] { color:#92400e }
+.dark #wifi-dialog [data-peer-state=waiting] { color:#fcd34d }
+@media(max-width:1150px) { #wifi-link [data-wifi-label] { display:none } }
+@media(prefers-reduced-motion:no-preference) {
+  #wifi-link .wifi-state-dot { transition:background-color .25s ease; }
+  #wifi-link[data-connection=waiting] .wifi-state-dot { animation:wifi-pulse 1.15s ease-out 3; }
+  @keyframes wifi-pulse { from { box-shadow:0 0 0 0 #f59e0b8a } to { box-shadow:0 0 0 7px #f59e0b00 } }
+}
+
+#wifi-dialog .wifi-transfer {
+  margin:.85rem 0; padding:.72rem .8rem; border:1px solid var(--border-color);
+  border-radius:13px; background:var(--bg-subtle); color:var(--text-main);
+}
+#wifi-dialog .wifi-transfer h3 { font-weight:800; margin:0 0 .45rem }
+#wifi-dialog .wifi-transfer dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
+#wifi-dialog .wifi-transfer dl > div { display:block; min-width:0 }
+#wifi-dialog .wifi-transfer dt,#wifi-dialog .wifi-transfer [data-speed-note] { font-size:.73rem; color:var(--text-muted) }
+#wifi-dialog .wifi-transfer dd { font-size:clamp(.9rem,4.1vw,1.1rem); font-weight:800; font-variant-numeric:tabular-nums }
+#wifi-dialog .wifi-transfer [data-speed-note] { margin:6px 0 0 }

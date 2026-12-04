@@ -1,16 +1,16 @@
 Deutsch B1 — zaxiralash va tiklash
 
-Platforma ishlab turganda zaxira oynasini oching. «Profil (.json)» o‘qish natijalari, qo‘shilgan darslar, mashqlardagi holat, sozlamalar, taymer, subtitrlar va filmning ijro joyini saqlaydi. Filmlar JSON ichiga kirmaydi. Bo‘sh platformada JSON faylni shu oynada tanlang va tiklashni tasdiqlang.
+«Profil (.json)» o‘qish natijalari, darslar, lug‘atlar, mashqlar, sozlamalar, taymer, subtitrlar va filmning ijro joyini saqlaydi. Mahalliy film fayllari JSON ichiga kirmaydi. JSON yuklash joriy profilni almashtiradi: oldin zaxira oling.
 
-«Butun loyiha (.tar)» profilga qo‘shimcha ravishda platforma kodi, rasmlar, ovozni tanish modeli (mavjud bo‘lsa) va movie/ papkasidagi asl fayllarni ham oladi. Yuklash tugaguncha sahifani yopmang. Film qo‘shish yoki ko‘chirish tugagandan keyin arxiv oling. Nusxani loyiha papkasidan tashqarida, imkon bo‘lsa boshqa diskda saqlang.
+«Butun loyiha (.tar)» profil bazasi va uning navbatlari, platforma kodi, filmlar, qo‘yilgan film nomlari, mahalliy TV yozuvlari, mavjud nutq modeli, Android APK va maxsus Deutsch B1 Obsidian papkasining oddiy eslatmalarini saqlaydi. Qayta yaratiladigan video keshi, Obsidian plagin sozlamalari, Wi-Fi juftlash kalitlari va telefon ichida hali sinxronlanmagan o‘zgarishlar arxivga kirmaydi. Obsidian eslatmalari arxiv ichidagi «Obsidian/Deutsch B1» papkasida; tiklash mavjud vault’ga yozmaydi.
 
-Terminaldan: ./start.sh --backup /disk/Deutsch-B1.tar
-Bu buyruq serverga saqlangan oxirgi holatni oladi. Eng yangi ochiq ekran holati uchun brauzerdagi tugmadan foydalaning.
-Tekshirish: ./start.sh --verify-backup /disk/Deutsch-B1.tar
-
-Loyiha butunlay yo‘qolsa, eski server ishlamayotganiga ishonch hosil qiling. Arxivni bo‘sh papkada oching:
-  tar -xf /disk/Deutsch-B1.tar
-  cd Deutsch-B1-Platforma
+Zaxira olishdan oldin telefonni ulab, sinxronlash va faol yozuv yoki fayl ko‘chirish tugashini kuting. Eng yangi brauzer holati uchun platformadagi tugmadan foydalaning. Terminaldan:
+  ./start.sh --backup /disk/Deutsch-B1.tar
   ./start.sh --verify-backup /disk/Deutsch-B1.tar
+
+Tiklash uchun mavjud bo‘lmagan yangi papka tanlang:
+  ./start.sh --restore-backup /disk/Deutsch-B1.tar /disk/Deutsch-B1-Tiklangan
+  cd /disk/Deutsch-B1-Tiklangan
   ./start.sh
-Linux uchun Python 3, FFmpeg va ffprobe kerak. Movie keshi qayta tayyorlanadi. Brauzer va tizimning bildirishnoma, ovoz va avtopley ruxsatlari yangi qurilmada qayta beriladi. Tashqi TV efirlari va onlayn videolar uchun tarmoq zarur.
+
+Tiklash har bir faylning nazorat summasini va SQLite bazasini tekshiradi. Eski loyiha o‘zgarmaydi. Eski server ishlab turgan bo‘lsa, tiklangan loyihani ochishdan oldin uni to‘xtating. Linux uchun Python 3, FFmpeg va ffprobe kerak. Telefonga qayta QR orqali juftlash talab qilinadi. Arxiv ichida shaxsiy o‘quv ma’lumotlari bor: uni internetga ochiq joyga yuklamang. Disk ishdan chiqishidan himoyalanish uchun ikkinchi nusxani alohida diskda saqlang.

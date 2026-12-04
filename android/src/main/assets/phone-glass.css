@@ -1,0 +1,541 @@
+/* Android-only glass skin. Ordinary cards use translucent fills; only floating
+   controls use backdrop blur, avoiding per-row WebView compositing. */
+:root {
+  --liquid-page: #f8fafc;
+  --liquid-inset-left: #f8fafc;
+  --liquid-inset-center: #f4dddd;
+  --liquid-inset-right: #f4e8ce;
+  --liquid-card-sheen: rgba(255,255,255,.31);
+  --liquid-card: rgba(255,255,255,.36);
+  --liquid-card-safe: #ffffff;
+  --liquid-inset: rgba(248,250,252,.67);
+  --liquid-control: rgba(248,250,252,.69);
+  --liquid-stroke: rgba(100,116,139,.27);
+  --liquid-specular: rgba(255,255,255,.91);
+  --liquid-muted: #475569;
+  --liquid-ink: #0f172a;
+  --liquid-accent: #92400e;
+  --liquid-accent-wash: rgba(251,191,36,.27);
+  --liquid-cta: #fbbf24;
+  --liquid-cta-text: #0f172a;
+  --liquid-shadow: 0 10px 28px rgba(15,23,42,.09);
+  --liquid-rail-shadow: 0 9px 27px rgba(15,23,42,.14);
+  --liquid-hero-top: rgba(15,23,42,.86);
+  --liquid-hero-bottom: rgba(30,41,59,.79);
+}
+
+:root.dark {
+  --liquid-page: #0b1120;
+  --liquid-inset-left: #0b1120;
+  --liquid-inset-center: #321d24;
+  --liquid-inset-right: #3b2918;
+  --liquid-card-sheen: rgba(248,250,252,.095);
+  --liquid-card: rgba(17,24,39,.46);
+  --liquid-card-safe: #111827;
+  --liquid-inset: rgba(30,41,59,.67);
+  --liquid-control: rgba(17,24,39,.68);
+  --liquid-stroke: rgba(148,163,184,.27);
+  --liquid-specular: rgba(248,250,252,.15);
+  --liquid-muted: #cbd5e1;
+  --liquid-ink: #f8fafc;
+  --liquid-accent: #fcd34d;
+  --liquid-accent-wash: rgba(245,158,11,.21);
+  --liquid-shadow: 0 10px 24px rgba(0,0,0,.19);
+  --liquid-rail-shadow: 0 12px 30px rgba(0,0,0,.32);
+  --liquid-hero-top: rgba(15,23,42,.83);
+  --liquid-hero-bottom: rgba(30,41,59,.78);
+}
+
+html body {
+  color:var(--liquid-ink);
+  /* Same horizontal blend as the Android status inset at y=0. The first
+     layer eases it away under the cards without a solid seam or stripes. */
+  background:
+    linear-gradient(180deg,transparent 0%, transparent 12%, var(--liquid-page) 100%)
+      top / 100% 265px no-repeat fixed,
+    linear-gradient(90deg,var(--liquid-inset-left) 0%,var(--liquid-inset-center) 50%,var(--liquid-inset-right) 100%)
+      top / 100% 265px no-repeat fixed,
+    var(--liquid-page);
+}
+body:not(.phone-typing) { --tabs-height:calc(74px + env(safe-area-inset-bottom)); }
+@media(max-height:500px) {
+  body:not(.phone-typing) { --tabs-height:54px; }
+}
+.tv-pip body,body:has(.movie-expanded) { --tabs-height:0px; }
+
+/* Common surfaces across Today, lessons, glossary, practice, Goethe and media. */
+#app-root :is([data-layout-card],.motion-card,.focus-dashboard,.card-study,
+  .card-face,.practice-panel,.practice-sidebar,.db-kpis > div,
+  div.bg-white.rounded-2xl.border,section.bg-white.rounded-2xl.border) {
+  background:linear-gradient(152deg,var(--liquid-card-sheen),transparent 72%),var(--liquid-card);
+  border:1px solid var(--liquid-stroke);
+  border-top-color:var(--liquid-specular);
+  border-radius:22px;
+  box-shadow:inset 0 1px 0 var(--liquid-specular),var(--liquid-shadow);
+}
+#app-root .media-tile .media-surface {
+  background-color:var(--liquid-card);
+  border-color:var(--liquid-stroke);
+}
+#app-root .media-tile:has(button:is(:hover,:focus-visible)) .media-surface {
+  background-color:var(--liquid-accent-wash);
+}
+#app-root :is(.phone-word-status,.card-filters,.phone-games,.phone-strip,
+  .phone-choose,.voice-modes) {
+  background-color:var(--liquid-inset);
+}
+#app-root :is(select,input:not([type=range]):not([type=checkbox]):not([type=radio]),textarea) {
+  background-color:var(--liquid-inset);
+  color:var(--liquid-ink);
+  border-color:var(--liquid-stroke);
+}
+#app-root button:is(:focus-visible),#phone-header button:focus-visible,
+#phone-tabs button:focus-visible,dialog button:focus-visible {
+  outline:2px solid var(--liquid-accent);outline-offset:2px;
+}
+
+/* Keep one color-rich, readable hero instead of blurring dense lesson text. */
+.phone-continue {
+  min-height:158px;
+  padding:18px 19px;
+  border:1px solid rgba(148,163,184,.34);
+  border-radius:25px;
+  background:radial-gradient(ellipse at 102% 4%, rgba(245,158,11,.18), transparent 62%),
+             linear-gradient(142deg,var(--liquid-hero-top),var(--liquid-hero-bottom));
+  color:#fff;
+  box-shadow:inset 0 1px 0 #f8fafc35, 0 14px 27px #02061738;
+}
+.phone-continue::before { opacity:.72; }
+.phone-continue strong { font-size:clamp(19px,5.2vw,24px);letter-spacing:-.022em; }
+.phone-continue span:first-child { color:#e2e8f0; }
+.phone-continue b { color:#fbbf24;background:#ffde8429;border:1px solid #ffeb9d68;border-radius:999px; }
+.phone-continue span:last-child { background:var(--liquid-cta);color:var(--liquid-cta-text);border-radius:999px; }
+.phone-shortcuts button {
+  min-height:58px;border-radius:18px;color:var(--liquid-ink);
+  background:var(--liquid-card);border-color:var(--liquid-stroke);
+  box-shadow:inset 0 1px 0 var(--liquid-specular),var(--liquid-shadow);
+}
+.phone-shortcuts svg { color:var(--liquid-accent); }
+
+#phone-header,#phone-tabs,.phone-segment:not([hidden]) {
+  background:var(--liquid-control);
+  color:var(--liquid-ink);
+  border:1px solid var(--liquid-stroke);
+  box-shadow:inset 0 1px 0 var(--liquid-specular),var(--liquid-rail-shadow);
+}
+#phone-header {
+  top:6px;margin:6px 10px 0;padding-inline:8px;
+  border-radius:21px;gap:2px;
+}
+#phone-header.phone-tucked {transform:translateY(calc(-100% - 8px))}
+#phone-header .phone-logo {border-radius:10px;background:#0f172a;}
+#phone-header [data-add] svg {border-radius:50%;background:var(--liquid-cta);color:var(--liquid-cta-text);}
+#phone-tabs {
+  inset:auto 8px max(6px,env(safe-area-inset-bottom));
+  width:auto;max-width:550px;margin-inline:auto;
+  height:calc(var(--tabs-height) - 12px - env(safe-area-inset-bottom));
+  min-height:44px;padding:2px 4px 3px;border-radius:26px;
+}
+#phone-tabs.phone-tucked {transform:translateY(calc(100% + 28px))}
+#phone-tabs button {color:var(--liquid-muted);border-radius:20px;}
+#phone-tabs button span {border-radius:999px;}
+#phone-tabs [aria-current=page] {color:var(--liquid-ink);}
+#phone-tabs [aria-current=page] span {
+  background:var(--liquid-accent-wash);color:var(--liquid-accent);
+  box-shadow:inset 0 1px 0 var(--liquid-specular);
+}
+#phone-tabs [data-link-indicator] span::after {border-color:var(--liquid-control);}
+.phone-segment:not([hidden]) {border-radius:18px;box-shadow:inset 0 1px 0 var(--liquid-specular);}
+.phone-segment button {color:var(--liquid-muted);border-radius:14px;}
+.phone-segment button:is([aria-current=page],[aria-pressed=true]) {
+  color:var(--liquid-ink);background:var(--liquid-accent-wash);
+  box-shadow:inset 0 1px 0 var(--liquid-specular);
+}
+@media(max-width:350px) {
+  #phone-header{margin-inline:6px;padding-inline:5px;}
+  #phone-tabs{inset-inline:5px;}
+  #phone-tabs small,#phone-tabs [data-connection] small::after{font-size:9px;}
+}
+@media(max-height:500px) {
+  #phone-tabs{height:44px;border-radius:20px;}
+}
+body :is(.phone-sheet,#wifi-dialog,#android-library,#phone-welcome),
+body div[id$="-modal"][role=dialog] > div:first-child,
+body #toast-container .motion-toast {
+  background:var(--liquid-control);
+  color:var(--liquid-ink);
+  border:1px solid var(--liquid-stroke);
+  border-top-color:var(--liquid-specular);
+  box-shadow:inset 0 1px 0 var(--liquid-specular),var(--liquid-rail-shadow);
+}
+body :is(.phone-sheet,#wifi-dialog,#android-library),
+body div[id$="-modal"][role=dialog] > div:first-child {border-radius:27px 27px 0 0;}
+body #phone-welcome {border-radius:24px;}
+body :is(.phone-sheet,#wifi-dialog,#android-library,#phone-welcome)::backdrop {
+  background:rgba(2,6,23,.48);
+}
+
+@supports ((backdrop-filter:blur(14px)) or (-webkit-backdrop-filter:blur(14px))) {
+  #phone-header,#phone-tabs,body :is(.phone-sheet,#wifi-dialog,#android-library,#phone-welcome) {
+    -webkit-backdrop-filter:blur(14px) saturate(132%);
+    backdrop-filter:blur(14px) saturate(132%);
+  }
+}
+@media(prefers-reduced-transparency:reduce), (prefers-contrast:more) {
+  :root,:root.dark {
+    --liquid-card:var(--liquid-card-safe);
+    --liquid-control:var(--liquid-card-safe);
+    --liquid-inset:var(--liquid-card-safe);
+    --liquid-card-sheen:transparent;
+  }
+  #phone-header,#phone-tabs,body :is(.phone-sheet,#wifi-dialog,#android-library,#phone-welcome) {
+    -webkit-backdrop-filter:none;backdrop-filter:none;
+  }
+}
+@media(prefers-reduced-motion:reduce) {
+  #phone-header,#phone-tabs,.phone-continue,.phone-shortcuts button {transition:none;}
+}
+
+
+/* The shared dark utility palette uses !important. Scope the overrides to real
+   mobile cards so badges and answered/correct states retain their colors. */
+html.dark #app-root :is([data-layout-card],.motion-card,.focus-dashboard,.card-study,
+  .card-face,.practice-panel,.practice-sidebar,.db-kpis > div,
+  div.bg-white.rounded-2xl.border,section.bg-white.rounded-2xl.border) {
+  background-color:var(--liquid-card) !important;
+  border-color:var(--liquid-stroke) !important;
+  border-top-color:var(--liquid-specular) !important;
+}
+#app-root .motion-card.border-emerald-200 { border-color:rgba(21,149,103,.55) !important; }
+html.dark #app-root :is(select,textarea,input:not([type=range]):not([type=checkbox]):not([type=radio])) {
+  background-color:var(--liquid-inset) !important;
+  color:var(--liquid-ink) !important;
+}
+html #app-root .card-face.card-answer {
+  background:linear-gradient(145deg,#172033,#1e293b) !important;
+  color:#f8fafc;
+  border-color:#334155 !important;
+}
+#app-root .card-face.card-answer small {color:#cbd5e1;}
+#phone-header > button {min-height:44px;flex-shrink:0;}
+
+/* Vocabulary's mobile layout grouped cards into one opaque box. Drop that
+   inner box and retain the words' independent, translucent surfaces. */
+#app-root[data-motion-view=vocab] {
+  --vocab-glass:rgba(255,255,255,.32);
+  --vocab-filter:rgba(255,255,255,.43);
+  --vocab-wash:rgba(100,116,139,.13);
+  --vocab-amber:rgba(245,158,11,.11);
+  background:
+    radial-gradient(ellipse 78% 350px at 100% 32%,var(--vocab-amber),transparent 100%),
+    radial-gradient(ellipse 79% 480px at 0% 55%,var(--vocab-wash),transparent 100%);
+  background-attachment:fixed;
+}
+html.dark #app-root[data-motion-view=vocab] {
+  --vocab-glass:rgba(17,24,39,.38);
+  --vocab-filter:rgba(17,24,39,.56);
+  --vocab-wash:rgba(71,85,105,.23);
+  --vocab-amber:rgba(217,119,6,.105);
+}
+#app-root[data-motion-view=vocab] .grid:has(> .motion-card) {
+  background:transparent;border:0;border-radius:0;padding:0;gap:10px;
+}
+#app-root[data-motion-view=vocab] :is(div.bg-white:has(> .phone-find),.motion-card),
+html.dark #app-root[data-motion-view=vocab] :is(div.bg-white:has(> .phone-find),.motion-card) {
+  background:linear-gradient(142deg,var(--liquid-card-sheen),transparent 74%),var(--vocab-glass) !important;
+  border:1px solid var(--liquid-stroke) !important;
+  border-top-color:var(--liquid-specular) !important;
+  border-radius:19px;
+  box-shadow:inset 0 1px 0 var(--liquid-specular),0 5px 17px #0206170d;
+}
+#app-root[data-motion-view=vocab] div.bg-white:has(> .phone-find) {
+  background-color:var(--vocab-filter) !important;
+}
+#app-root[data-motion-view=vocab] .motion-card {padding:11px 13px;}
+#app-root[data-motion-view=vocab] .motion-card.border-emerald-200 {
+  border-color:rgba(21,149,103,.55) !important;
+}
+#app-root[data-motion-view=vocab] .motion-card .pt-3 {
+  border-top:1px solid var(--liquid-stroke);
+  padding-top:6px;
+}
+#app-root[data-motion-view=vocab] :is(.phone-find > button,.phone-word-status,#phone-filters) {
+  background:var(--vocab-glass);
+  border:1px solid var(--liquid-stroke);
+  border-radius:13px;
+}
+#app-root[data-motion-view=vocab] #phone-filters:not([hidden]) {margin-top:10px;padding:0 9px 9px;}
+#app-root[data-motion-view=vocab] #vocab-search-input {background:var(--vocab-glass) !important;}
+#app-root[data-motion-view=vocab] #vocab-search-input::placeholder {color:var(--liquid-muted);opacity:1;}
+@media(prefers-reduced-transparency:reduce), (prefers-contrast:more) {
+  #app-root[data-motion-view=vocab],html.dark #app-root[data-motion-view=vocab] {
+    --vocab-glass:var(--liquid-card-safe);
+    --vocab-filter:var(--liquid-card-safe);
+    background:none;
+  }
+}
+
+/* Phone vocabulary: stable search, thumb-sized actions and legible layers. */
+#app-root[data-motion-view=vocab] .phone-vocab-toolbar {
+  padding:11px 12px;
+}
+#app-root[data-motion-view=vocab] .phone-find {gap:6px;}
+#app-root[data-motion-view=vocab] .phone-find > button {
+  flex:0 0 46px;width:46px;height:46px;
+}
+#app-root[data-motion-view=vocab] #vocab-search-input {
+  height:46px;line-height:1.3;
+}
+#app-root[data-motion-view=vocab] .phone-find > div:has(.phone-find-clear:not([hidden])) input {
+  padding-inline-end:48px;
+}
+#app-root[data-motion-view=vocab] .phone-find-clear {
+  position:absolute;inset-inline-end:1px;top:1px;
+  display:grid;place-items:center;width:44px;height:44px;border-radius:12px;
+  color:var(--liquid-muted);background:transparent;
+}
+#app-root[data-motion-view=vocab] .phone-find-clear[hidden] {display:none;}
+#app-root[data-motion-view=vocab] .phone-word-status {
+  padding:2px;gap:2px;background:var(--liquid-inset);
+}
+#app-root[data-motion-view=vocab] .phone-word-status button {
+  min-height:44px;padding-inline:2px;
+  font-size:clamp(10px,3.25vw,13px);white-space:nowrap;color:var(--liquid-ink);
+}
+#app-root[data-motion-view=vocab] .phone-totals {margin-top:8px;color:var(--liquid-muted);}
+#app-root[data-motion-view=vocab] #phone-filters :is(button,select) {min-height:44px;}
+#app-root[data-motion-view=vocab] .phone-vocab-word {
+  padding:12px 13px 11px;
+}
+#app-root[data-motion-view=vocab] .phone-vocab-word .text-lg {
+  font-size:1.125rem;line-height:1.22;letter-spacing:-.015em;
+}
+#app-root[data-motion-view=vocab] .phone-vocab-word .mb-2 {
+  flex-wrap:wrap;column-gap:4px;row-gap:2px;
+}
+#app-root[data-motion-view=vocab] .phone-vocab-word button {
+  min-width:44px;min-height:44px;
+}
+#app-root[data-motion-view=vocab] .phone-vocab-word button[aria-pressed=true][data-action=toggle-fav] {
+  background:var(--liquid-accent-wash);
+}
+#app-root[data-motion-view=vocab] .phone-vocab-word :is(.text-xs,.text-\[11px\]).text-slate-400 {
+  color:var(--liquid-muted);
+}
+#app-root[data-motion-view=vocab] .phone-vocab-word .pt-3 {
+  min-height:47px;gap:6px;padding-top:3px;flex-wrap:nowrap;align-items:center;
+}
+#app-root[data-motion-view=vocab] .phone-vocab-word .pt-3 span {
+  flex:1;min-width:0;overflow-wrap:anywhere;font-size:.94rem;
+}
+#app-root[data-motion-view=vocab] .phone-vocab-word [data-action=toggle-mastered] {
+  flex:none;padding-inline:11px;border-radius:12px;
+}
+@media(min-height:630px) {
+  body:not(.phone-typing) #app-root[data-motion-view=vocab] .phone-vocab-toolbar:not(.phone-vocab-filters-open) {
+    position:sticky;top:65px;z-index:12;
+    background-color:var(--liquid-control) !important;
+    -webkit-backdrop-filter:blur(10px);
+    backdrop-filter:blur(10px);
+  }
+  body:not(.phone-typing):has(#phone-header.phone-tucked) #app-root[data-motion-view=vocab] .phone-vocab-toolbar:not(.phone-vocab-filters-open) {top:8px;}
+}
+@media(prefers-reduced-transparency:reduce), (prefers-contrast:more) {
+  #app-root[data-motion-view=vocab] .phone-vocab-toolbar {backdrop-filter:none;-webkit-backdrop-filter:none;}
+}
+
+/* A single mobile motion language. It runs on tab changes and actual opening
+   gestures, not on list redraws. Don't allocate a blur animation per card. */
+:root {
+  --liquid-motion-ease:cubic-bezier(.2,.75,.32,1);
+  --liquid-motion-quick:145ms;
+  --liquid-motion-panel:235ms;
+}
+
+@media(prefers-reduced-motion:no-preference) {
+  @keyframes android-glass-fade {from{opacity:.62}to{opacity:1}}
+  @keyframes android-glass-card-rise {from{opacity:.70;transform:translateY(7px)}to{opacity:1;transform:none}}
+  @keyframes android-glass-dock-focus {from{opacity:.68;transform:scale(.84)}to{opacity:1;transform:scale(1)}}
+  @keyframes android-glass-sheet {from{opacity:.65;transform:translateY(17px)}to{opacity:1;transform:none}}
+  @keyframes android-glass-dimmer {from{opacity:0}to{opacity:1}}
+
+  #app-root:not([data-motion-view=movie]) > .motion-view-enter {
+    animation:android-glass-fade var(--liquid-motion-panel) var(--liquid-motion-ease) backwards;
+  }
+  #app-root .motion-view-enter .stagger-grid > * {animation:none;}
+  #app-root:not([data-motion-view=movie]) .motion-view-enter
+      :is(.grid,.stagger-grid,.phone-stack) > :is(.motion-card,[data-layout-card],.practice-panel):nth-child(-n+3),
+  #app-root[data-motion-view=dashboard] > .motion-view-enter ~ .phone-stack:not([hidden]) >
+      :is(.phone-continue,.phone-shortcuts,.focus-dashboard,[data-layout-card]):nth-child(-n+3) {
+    animation:android-glass-card-rise var(--liquid-motion-panel) var(--liquid-motion-ease) backwards;
+    animation-delay:calc(16ms + min(2,var(--motion-order,0)) * 24ms);
+  }
+
+  #phone-tabs [aria-current=page] span {
+    animation:android-glass-dock-focus 215ms var(--liquid-motion-ease) backwards;
+  }
+  #phone-header > button,
+  #app-root :is(.phone-continue,.phone-shortcuts button,.phone-word-status button,.phone-find button),
+  body :is(.phone-sheet,#wifi-dialog,#android-library) button {
+    transition:transform var(--liquid-motion-quick) var(--liquid-motion-ease),
+      background-color var(--liquid-motion-quick) ease,color var(--liquid-motion-quick) ease;
+  }
+  #phone-header > button:active:not(:disabled),
+  #app-root :is(.phone-continue,.phone-shortcuts button,.phone-word-status button,.phone-find button):active:not(:disabled),
+  body :is(.phone-sheet,#wifi-dialog,#android-library) button:active:not(:disabled) {
+    transform:scale(.974);
+  }
+
+  body :is(.phone-sheet,#wifi-dialog,#android-library,#phone-welcome)[open],
+  body div[id$="-modal"][role=dialog]:not(.hidden) > div:first-child {
+    animation:android-glass-sheet var(--liquid-motion-panel) var(--liquid-motion-ease) backwards;
+  }
+  body :is(.phone-sheet,#wifi-dialog,#android-library,#phone-welcome)[open]::backdrop {
+    animation:android-glass-dimmer var(--liquid-motion-quick) ease-out both;
+  }
+}
+@media(prefers-reduced-motion:reduce) {
+  #app-root > .motion-view-enter,#app-root .motion-view-enter .stagger-grid > *,
+  #phone-tabs [aria-current=page] span,
+  body :is(.phone-sheet,#wifi-dialog,#android-library,#phone-welcome)[open] {
+    animation:none !important;
+  }
+}
+
+/* Paint only the viewport edges. The page itself is never masked, so focus
+   outlines, sticky controls and media keep their natural composition. */
+#phone-scroll-fade {
+  position:fixed;inset:0;z-index:20;pointer-events:none;
+}
+#phone-scroll-fade::before,#phone-scroll-fade::after {
+  content:"";position:absolute;inset-inline:0;opacity:0;pointer-events:none;
+}
+#phone-scroll-fade::before {
+  inset-block-start:0;height:clamp(24px,4.3dvh,43px);
+  background:linear-gradient(to bottom,var(--liquid-page) 0%,transparent 100%);
+}
+@supports (mask-image:linear-gradient(black,transparent)) {
+  #phone-scroll-fade::before {
+    background:linear-gradient(90deg,var(--liquid-inset-left),var(--liquid-inset-center) 50%,var(--liquid-inset-right));
+    mask-image:linear-gradient(to bottom,#000 5%,#0009 42%,transparent 100%);
+  }
+}
+#phone-scroll-fade::after {
+  inset-block-end:0;height:clamp(35px,6.7dvh,65px);
+  background:linear-gradient(to top,var(--liquid-page) 0%,var(--liquid-page) 10%,transparent 100%);
+}
+#phone-scroll-fade.can-fade-top::before,#phone-scroll-fade.can-fade-bottom::after {opacity:1;}
+#app-root[data-motion-view=vocab] .phone-vocab-toolbar {z-index:25;}
+body.phone-typing #phone-scroll-fade,.tv-pip #phone-scroll-fade,
+body:has(.movie-expanded, .media-hub[data-mode=tv], .media-hub[data-mode=movie]) #phone-scroll-fade {display:none;}
+@media(prefers-reduced-motion:no-preference) {
+  #phone-scroll-fade::before,#phone-scroll-fade::after {transition:opacity 155ms ease-out;}
+}
+@media(prefers-contrast:more) {
+  #phone-scroll-fade {display:none;}
+}
+
+/* The web view extends behind Android's status icons. Pad interactive chrome
+   but let the scroll content and its mask reach the actual display edge. */
+body {
+  --phone-status-space:max(var(--phone-native-status-inset,0px),env(safe-area-inset-top,0px));
+  padding-top:var(--phone-status-space);
+}
+.tv-pip body,body:has(.movie-expanded) { --phone-status-space:0px; }
+#phone-header {top:calc(var(--phone-status-space) + 6px);}
+#phone-header.phone-tucked {transform:translateY(calc(-100% - var(--phone-status-space) - 12px));}
+#phone-scroll-fade::before {
+  height:calc(var(--phone-status-space) + clamp(25px,4.3dvh,42px));
+}
+@supports (mask-image:linear-gradient(black,transparent)) {
+  #phone-scroll-fade::before {
+    mask-image:linear-gradient(to bottom,
+      #000 0px,#000e calc(var(--phone-status-space) * .53),
+      #000a calc(var(--phone-status-space) + 7px),transparent 100%);
+  }
+}
+@media(min-height:630px) {
+  body:not(.phone-typing) #app-root[data-motion-view=vocab] .phone-vocab-toolbar:not(.phone-vocab-filters-open) {
+    top:calc(var(--phone-status-space) + 65px);
+  }
+  body:not(.phone-typing):has(#phone-header.phone-tucked) #app-root[data-motion-view=vocab] .phone-vocab-toolbar:not(.phone-vocab-filters-open) {
+    top:calc(var(--phone-status-space) + 8px);
+  }
+}
+
+/* The other native inset remains a system gesture target; only paint and
+   scrolling content reach it. The app's own dock stays a full safe inset up. */
+body {
+  --phone-bottom-space:max(var(--phone-native-navigation-inset,0px),env(safe-area-inset-bottom,0px));
+}
+body:not(.phone-typing) {--tabs-height:calc(74px + var(--phone-bottom-space));}
+@media(max-height:500px) {
+  body:not(.phone-typing) {--tabs-height:calc(54px + var(--phone-bottom-space));}
+}
+.tv-pip body,body:has(.movie-expanded) {--phone-bottom-space:0px;--tabs-height:0px;}
+#phone-tabs {
+  inset-block-end:calc(6px + var(--phone-bottom-space));
+  height:calc(var(--tabs-height) - 12px - var(--phone-bottom-space));
+}
+#phone-tabs.phone-tucked {transform:translateY(calc(100% + var(--phone-bottom-space) + 28px));}
+@media(max-height:500px) {
+  #phone-tabs {height:44px;}
+}
+#app-root[data-motion-view] {padding-bottom:calc(var(--tabs-height) + 12px);}
+#phone-scroll-fade::after {
+  height:calc(var(--phone-bottom-space) + clamp(36px,6.7dvh,65px));
+  background:linear-gradient(to top,
+    var(--liquid-page) 0px, var(--liquid-page) calc(var(--phone-bottom-space) * .48),
+    transparent 100%);
+}
+body :is(.phone-sheet,#wifi-dialog,#android-library),
+body div[id$="-modal"][role=dialog] > div:first-child {
+  padding-bottom:max(16px,calc(var(--phone-bottom-space) + 8px));
+}
+body #phone-break-ready {inset-block-end:calc(var(--tabs-height) + 16px);}
+
+/* Slide both rails without resizing the viewport or changing scroll height. */
+#phone-header.phone-tucked,#phone-tabs.phone-tucked {opacity:0;pointer-events:none;}
+@media(prefers-reduced-motion:no-preference) {
+  #phone-header,#phone-tabs {
+    transition:transform 320ms cubic-bezier(.22,.68,.25,1),opacity 245ms ease-out;
+  }
+  #phone-header.phone-tucked,#phone-tabs.phone-tucked {
+    transition:transform 285ms cubic-bezier(.38,.04,.35,1),opacity 185ms ease-in 35ms;
+  }
+  body:not(.phone-typing) #app-root[data-motion-view=vocab] .phone-vocab-toolbar:not(.phone-vocab-filters-open) {
+    transition:top 275ms cubic-bezier(.22,.68,.25,1);
+  }
+}
+
+/* The full-screen loading layer follows the saved app theme before first paint.
+   Keep the light treatment scoped to Android; desktop and Dark stay unchanged. */
+html[data-android-app]:not(.dark) #app-loader {
+  background:
+    radial-gradient(ellipse 76% 52% at 96% 0%,#f4e8ce 0%,transparent 100%),
+    radial-gradient(ellipse 62% 40% at 48% 0%,#f4dddd 0%,transparent 100%),
+    var(--liquid-page,#f8fafc);
+  color:var(--liquid-ink,#0f172a);
+}
+html[data-android-app]:not(.dark) #app-loader #loader-status {
+  color:var(--liquid-muted,#475569);
+  padding-inline:1rem;
+  text-align:center;
+}
+html[data-android-app]:not(.dark) #app-loader :has(> #loader-bar-fill) {
+  background:#dbe2ec;
+}
+html[data-android-app]:not(.dark) #loader-bar-fill {
+  background:linear-gradient(90deg,#b45309,#d97706);
+}
+html[data-android-app]:not(.dark) #app-loader .skeleton-box {
+  background:rgb(255 255 255 / .58);
+  border:1px solid var(--liquid-stroke,#64748b45);
+  box-shadow:inset 0 1px 0 var(--liquid-specular,#fff);
+}
+@media(forced-colors:active) {
+  html[data-android-app]:not(.dark) #app-loader {
+    color:CanvasText;
+    background:Canvas;
+  }
+}

@@ -1,5 +1,7 @@
 package uz.deutschb1.mobile
 
+import android.animation.ArgbEvaluator
+import android.animation.ValueAnimator
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -19,7 +21,6 @@ import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -56,6 +57,16 @@ class MainActivity : Activity() {
     private var fileResult: ValueCallback<Array<Uri>>? = null
     private var speech: TextToSpeech? = null
     private var dark = false
+    private val launchPrefs by lazy { getSharedPreferences("launch-theme", MODE_PRIVATE) }
+    private var bootDark = false
+    private val bootColor get() = if (bootDark) Color.rgb(15, 23, 42) else Color.rgb(248, 250, 252)
+    private val bootColorEvaluator = ArgbEvaluator()
+    private var bootProgress = 0f
+    private var bootAnimator: ValueAnimator? = null
+    private val firstOpenPermissionRequest = 37
+    private var statusBlend: Pair<GradientDrawable, GradientDrawable>? = null
+    @Volatile private var webStatusInset = 0f
+    @Volatile private var webNavigationInset = 0f
     private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
 
     private var widgetTarget: String? = null
@@ -75,15 +86,23 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         if (savedInstanceState == null) acceptWidget(intent)
-        dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        if (dark) setTheme(android.R.style.Theme_Material_NoActionBar)
+        bootDark = when (launchPrefs.getString("mode", "system")) {
+            "light" -> false
+            "dark" -> true
+            else -> systemDark()
+        }
+        dark = bootDark
+        setTheme(if (bootDark) R.style.DeutschLaunchDark else R.style.DeutschLaunchLight)
         super.onCreate(savedInstanceState)
-        layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bootColor)
+        }
         setContentView(layout)
         installStatusFlag()
         theme()
         WebView.setWebContentsDebuggingEnabled(applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
-        web = StudyWebView(this)
+        web = StudyWebView(this).apply { setBackgroundColor(bootColor) }
         layout.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
         var typing = false
         layout.viewTreeObserver.addOnGlobalLayoutListener {
@@ -117,16 +136,29 @@ class MainActivity : Activity() {
                 return true
             }
 
+            override fun onPageFinished(v: WebView, url: String) {
+                super.onPageFinished(v, url)
+                if (url == origin) {
+                    publishSystemInsets()
+                    requestFirstOpenPermissions()
+                }
+            }
+
             override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? {
                 if (!r.url.toString().startsWith(origin)) return null
                 val name = r.url.path.orEmpty().trimStart('/')
+                if (r.method != "GET" || name.split('/').any { it == ".." || it == "." }) {
+                    return WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), "".byteInputStream())
+                }
 
                 return try {
                     if (name.isEmpty() || name == "index.html") {
                         val nonce = java.util.UUID.randomUUID().toString()
                         val page = assets.open("index.html").bufferedReader().use { it.readText() }
                             .replace("script-src 'self';", "script-src 'self' 'nonce-$nonce';")
-                            .replace("</head>", "<script nonce='$nonce'>window.androidBase='${link.base}';window.androidNight=${systemDark()}</script><script src='android.js'></script><script src='phone-ui.js'></script><script src='phone-player.js'></script><link rel='stylesheet' href='android.css'><link rel='stylesheet' href='phone-player.css'></head>")
+                            .replace("<script src=\"assets/initial-theme.js\"></script>",
+                                "<script nonce='$nonce'>document.documentElement.setAttribute('data-android-app','');document.documentElement.classList.toggle('dark',$bootDark);window.androidBase='${link.base}';window.androidNight=${systemDark()};window.androidStatusTop=$webStatusInset;window.androidNavigationBottom=$webNavigationInset</script>")
+                            .replace("</head>", "<script src='android.js?v=6'></script><script src='phone-ui.js?v=7'></script><script src='phone-player.js'></script><script src='phone-guide.js?v=1'></script><link rel='stylesheet' href='android.css?v=2'><link rel='stylesheet' href='phone-player.css'><link rel='stylesheet' href='phone-glass.css?v=12'><link rel='stylesheet' href='phone-guide.css?v=1'></head>")
                         WebResourceResponse("text/html", "UTF-8", page.byteInputStream())
                     } else {
                         val mime = when (name.substringAfterLast('.')) {
@@ -160,8 +192,12 @@ class MainActivity : Activity() {
             }
             override fun onJsPrompt(v: WebView, url: String, message: String, value: String, result: JsPromptResult): Boolean {
                 if (url != origin || message != "deutsch-android") return false
-                val data = JSONObject(value)
+                val data = runCatching { JSONObject(value) }.getOrElse {
+                    result.cancel()
+                    return true
+                }
                 when (data.optString("action")) {
+                    "boot-ready" -> finishWebBoot(data.optBoolean("reduced"))
                     "break-alarm" -> BreakAlarm.schedule(this@MainActivity,data.optLong("end"),data.optBoolean("last"),data.optBoolean("enabled"))
                     "clear-notice" -> getSystemService(NotificationManager::class.java).cancel(8)
                     "notice-status" -> {
@@ -203,6 +239,10 @@ class MainActivity : Activity() {
                         return true
                     }
                     "view" -> {
+                        val mode = data.optString("mode")
+                        if (mode in setOf("light", "dark", "system") && launchPrefs.getString("mode", "system") != mode) {
+                            launchPrefs.edit().putString("mode", mode).apply()
+                        }
                         dark = data.optBoolean("dark")
                         theme()
                     }
@@ -419,21 +459,75 @@ class MainActivity : Activity() {
     private fun installStatusFlag() {
         val decor = window.decorView
         window.statusBarColor = Color.TRANSPARENT
-        if (Build.VERSION.SDK_INT >= 29) window.isStatusBarContrastEnforced = false
-        val stripes = listOf("#111827", "#dc2626", "#f59e0b").map {
-            ColorDrawable(Color.parseColor(it))
+        if (Build.VERSION.SDK_INT >= 29) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
         }
-        stripes.forEach { decor.overlay.add(it) }
+        val colorField = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0, 0, 0))
+        val shading = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0, 0))
+        statusBlend = colorField to shading
+        decor.overlay.add(colorField)
+        decor.overlay.add(shading)
+        updateStatusBlend()
         val position = IntArray(2)
         decor.viewTreeObserver.addOnGlobalLayoutListener {
             layout.getLocationInWindow(position)
-            val width = decor.width
             val top = if (immersive || fullscreen != null || isInPictureInPictureMode) 0
                       else position[1].coerceIn(0, decor.height)
-            stripes.forEachIndexed { index, stripe ->
-                stripe.setBounds(width * index / 3, 0, width * (index + 1) / 3, top)
-            }
+            colorField.setBounds(0, 0, decor.width, top)
+            shading.setBounds(0, 0, decor.width, top)
+            val windowHeight = if (Build.VERSION.SDK_INT >= 30) windowManager.currentWindowMetrics.bounds.height()
+                               else decor.height
+            updateWebSystemInsets(decor.rootWindowInsets, position[1],
+                (windowHeight - position[1] - layout.height).coerceAtLeast(0))
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun updateWebSystemInsets(insets: android.view.WindowInsets?, webTop: Int, webBottomGap: Int) {
+        if (insets == null) return
+        val (systemTop, systemBottom) = if (Build.VERSION.SDK_INT >= 30) {
+            insets.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars() or
+                android.view.WindowInsets.Type.displayCutout()).let { it.top to it.bottom }
+        } else {
+            maxOf(insets.stableInsetTop, insets.displayCutout?.safeInsetTop ?: 0) to
+                maxOf(insets.stableInsetBottom, insets.displayCutout?.safeInsetBottom ?: 0)
+        }
+        val full = immersive || fullscreen != null || isInPictureInPictureMode
+        val density = resources.displayMetrics.density
+        val top = if (full) 0f else (systemTop - webTop.coerceAtLeast(0)).coerceAtLeast(0) / density
+        val bottom = if (full) 0f else (systemBottom - webBottomGap).coerceAtLeast(0) / density
+        val keyboardOverlap = if (Build.VERSION.SDK_INT >= 30 && !full &&
+            insets.isVisible(android.view.WindowInsets.Type.ime()))
+                (insets.getInsets(android.view.WindowInsets.Type.ime()).bottom - webBottomGap).coerceAtLeast(0)
+            else 0
+        // If adjustResize already provided a gap, don't add that inset twice.
+        if (layout.paddingBottom != keyboardOverlap)
+            layout.setPadding(layout.paddingLeft, layout.paddingTop, layout.paddingRight, keyboardOverlap)
+        val navChanged = bottom != webNavigationInset
+        if (top != webStatusInset || navChanged) {
+            webStatusInset = top
+            webNavigationInset = bottom
+            publishSystemInsets()
+            if (navChanged && !full) applyWindowSurfaces()
+        }
+    }
+
+    private fun publishSystemInsets() {
+        if (::web.isInitialized)
+            web.evaluateJavascript("window.androidSetSystemInsets?.($webStatusInset,$webNavigationInset)", null)
+    }
+
+    private fun updateStatusBlend() {
+        val (colorField, shading) = statusBlend ?: return
+        // Match phone-glass.css exactly at the native/WebView boundary.
+        colorField.colors = (if (dark) listOf("#0b1120", "#321d24", "#3b2918")
+                             else listOf("#f8fafc", "#f4dddd", "#f4e8ce"))
+            .map { bootBlend(Color.parseColor(it)) }.toIntArray()
+        val shade = if (dark) Color.argb((34 * bootProgress).toInt(), 0, 0, 0)
+                    else Color.argb((46 * bootProgress).toInt(), 255, 255, 255)
+        val clear = if (dark) Color.TRANSPARENT else Color.argb(0, 255, 255, 255)
+        shading.colors = intArrayOf(shade, clear)
     }
 
     private fun hidePlayerBars() {
@@ -453,10 +547,63 @@ class MainActivity : Activity() {
         }
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
         if (Build.VERSION.SDK_INT >= 30) window.insetsController?.show(android.view.WindowInsets.Type.systemBars())
-        val surface = if (dark) Color.parseColor("#111827") else Color.WHITE
-        window.navigationBarColor = surface
-        if (fullscreen == null && !immersive) window.decorView.systemUiVisibility = if (dark) 0 else
-            View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        applyWindowSurfaces()
+    }
+
+    private fun bootBlend(color: Int): Int = bootColorEvaluator.evaluate(bootProgress, bootColor, color) as Int
+
+    private fun applyWindowSurfaces() {
+        val surface = bootBlend(Color.parseColor(if (dark) "#111827" else "#f8fafc"))
+        window.navigationBarColor = if (webNavigationInset > 0f) Color.TRANSPARENT else surface
+        if (::layout.isInitialized) layout.setBackgroundColor(surface)
+        if (::web.isInitialized) web.setBackgroundColor(surface)
+        updateStatusBlend()
+        // Preserve contrast when the selected theme changes during startup.
+        if (!immersive && fullscreen == null) {
+            val lightIconsBackground = if (bootProgress < .5f) !bootDark else !dark
+            val appearance = if (!lightIconsBackground) 0 else
+                View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+            // Keep both system bars visible, but let the WebView paint under them.
+            val flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or appearance
+            if (window.decorView.systemUiVisibility != flags) window.decorView.systemUiVisibility = flags
+        }
+    }
+
+    private fun finishWebBoot(reduced: Boolean) {
+        if (bootProgress == 1f || bootAnimator != null) return
+        if (reduced || !ValueAnimator.areAnimatorsEnabled()) {
+            bootProgress = 1f
+            applyWindowSurfaces()
+            return
+        }
+        bootAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 350L
+            addUpdateListener {
+                bootProgress = it.animatedValue as Float
+                applyWindowSurfaces()
+            }
+            start()
+        }
+    }
+
+    private fun requestFirstOpenPermissions() {
+        if (isFinishing || isDestroyed) return
+        val prefs = getSharedPreferences("first-open", MODE_PRIVATE)
+        if (prefs.getBoolean("permission-prompt-attempted", false)) return
+        @Suppress("DEPRECATION")
+        val info = packageManager.getPackageInfo(packageName, 0)
+        prefs.edit().putBoolean("permission-prompt-attempted", true).apply()
+        // Updates must not surprise existing users with first-install prompts.
+        if (info.firstInstallTime != info.lastUpdateTime) return
+        val needed = buildList {
+            if (checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
+                add(android.Manifest.permission.CAMERA)
+            if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                add(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (needed.isNotEmpty()) requestPermissions(needed.toTypedArray(), firstOpenPermissionRequest)
     }
 
     private fun noticesAllowed(): Boolean {
@@ -478,6 +625,8 @@ class MainActivity : Activity() {
             cameraRequest = null
         }
         if (requestCode == 8) noticeResult()
+        if (requestCode == firstOpenPermissionRequest)
+            web.evaluateJavascript("if(window.androidNotice) androidNotice.allowed=${noticesAllowed()};", null)
     }
 
     override fun onResume() {
@@ -559,6 +708,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        bootAnimator?.cancel()
         unregisterReceiver(pipReceiver)
         speech?.shutdown()
         web.destroy()

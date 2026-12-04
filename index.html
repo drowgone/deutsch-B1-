@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="assets/platforma.css?v=18">
   <link rel="stylesheet" href="assets/movie.css?v=42">
   <link rel="stylesheet" href="assets/guide.css?v=4">
+  <link rel="stylesheet" href="assets/platform-glass.css?v=1">
 </head>
 <body class="min-h-screen flex flex-col">
   <!-- Top Slim Progress Bar -->
@@ -117,8 +118,9 @@
               <button type="button" id="avatar-sound-toggle" role="switch" aria-checked="true"><span>Avatar ovozi</span><span class="sound-state" aria-hidden="true"></span></button>
             </div>
           </details>
-          <button id="wifi-link" type="button" aria-label="Wi-Fi orqali telefon ulash" title="Wi-Fi orqali telefon ulash" class="rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 transition">
-            <i data-lucide="wifi" class="w-4 h-4"></i>
+          <button id="wifi-link" type="button" data-connection="offline" aria-haspopup="dialog" aria-label="Wi-Fi orqali telefon ulash" title="Wi-Fi orqali telefon ulash" class="rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 transition">
+            <i data-lucide="wifi" class="w-4 h-4" aria-hidden="true"></i>
+            <span data-wifi-label aria-hidden="true">Wi-Fi</span><span class="wifi-state-dot" aria-hidden="true"></span>
           </button>
           <button id="theme-toggle-btn" type="button" aria-label="Rang rejimi — Tizim" title="Rang rejimi — Tizim" class="p-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 transition">
             <span data-theme-icon="system" aria-hidden="true"><i data-lucide="monitor" class="w-4 h-4"></i></span>
@@ -351,7 +353,7 @@
               </button>
               <button id="obsidian-export" type="button" class="w-full px-4 py-2 rounded-lg border border-slate-200 text-xs font-bold hover:bg-slate-100">Obsidian uchun qayd saqlash</button>
               <button id="download-project-backup-btn" type="button" class="w-full px-4 py-2 rounded-lg bg-amber-100 text-amber-900 text-xs font-bold hover:bg-amber-200">Butun loyiha (.tar)</button>
-              <p class="text-xs text-slate-500">TAR film fayllari va platformani ham saqlaydi. Tiklash uchun arxivni bo‘sh papkada ochib, start.sh ni ishga tushiring.</p>
+              <p class="text-xs text-slate-500">TAR profil, platforma, film fayllari va mahalliy eslatmalarni saqlaydi. Tiklash uchun Zaxira-qollanma.txt dagi buyruqni ishlating.</p>
             </div>
           </div>
 
@@ -719,8 +721,8 @@ beards/beard/5oclock_shadow/walk.png
   </dialog>
   <div id="toast-container" role="status" aria-live="polite" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
-  <link rel="stylesheet" href="assets/wifi.css?v=3">
-  <script src="assets/wifi.js?v=8"></script>
+  <link rel="stylesheet" href="assets/wifi.css?v=5">
+  <script src="assets/wifi.js?v=11"></script>
   <script src="assets/profile-sync.js?v=53"></script>
   <script src="assets/caption-display.js"></script>
   <script src="assets/mobile-fullscreen.js?v=51"></script>
@@ -731,11 +733,12 @@ beards/beard/5oclock_shadow/walk.png
   <script src="assets/live-tv.js?v=54"></script>
   <script src="assets/movie.js?v=53"></script>
   <script src="assets/word-notes.js"></script>
-  <script src="assets/study-stats.js?v=6"></script>
+  <script src="assets/study-stats.js?v=7"></script>
   <script src="assets/dashboard-layout.js?v=4"></script>
   <script src="assets/avatar/pixel-qahramon/frames.js"></script>
   <script src="assets/base-lessons.js"></script>
-  <script src="assets/platforma.js?v=57"></script>
+  <script src="assets/import-json.js?v=1"></script>
+  <script src="assets/platforma.js?v=59"></script>
   <script src="assets/pomodoro-liquid.js?v=23"></script>
   <script src="assets/word-gloss.js?v=3"></script>
   <script src="assets/obsidian.js"></script>

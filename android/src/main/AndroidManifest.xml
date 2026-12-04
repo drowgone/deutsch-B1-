@@ -13,6 +13,7 @@
         <receiver android:name=".BreakAlarm" android:exported="false"/>
         <service android:name=".LibraryJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
         <activity android:name=".MainActivity" android:exported="true" android:supportsPictureInPicture="true" android:launchMode="singleTask"
+            android:theme="@style/DeutschLaunchSystem"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

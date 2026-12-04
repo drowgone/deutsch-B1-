@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="DeutschLaunchLight" parent="@style/DeutschBootLightBase">
+        <item name="android:windowSplashScreenBackground">@color/deutsch_launch_light</item>
+    </style>
+    <style name="DeutschLaunchDark" parent="@style/DeutschBootDarkBase">
+        <item name="android:windowSplashScreenBackground">@color/deutsch_launch_dark</item>
+    </style>
+    <style name="DeutschLaunchSystem" parent="@style/DeutschBootSystemBase">
+        <item name="android:windowSplashScreenBackground">@color/deutsch_launch_system</item>
+    </style>
+</resources>

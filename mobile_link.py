@@ -1,4 +1,5 @@
 """Opt-in, certificate-pinned LAN access to the shared library."""
+from collections import deque
 from functools import lru_cache
 import hashlib
 import hmac
@@ -27,11 +28,108 @@ ALLOWED = re.compile(
 lock = threading.Lock()
 ready = threading.Event()
 expires = 0
-candidate = None
+candidates = {}
+MAX_CANDIDATES = 8
 devices = dict(list(json.loads((PAIR / "devices.json").read_text()).items())[:1]) if (PAIR / "devices.json").exists() else {}
 last_seen = {}
 connections = set()
+PAIR_ACTIONS = {"status", "open", "close", "approve", "reject", "revoke", "install"}
 fingerprint = ""
+
+
+class LinkTraffic:
+    """Short in-memory window of authenticated application bytes, not line speed."""
+    window = 3
+    ticks = 4
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.peer = None
+        self.buckets = deque()
+
+    def select(self, peer):
+        with self.lock:
+            if peer != self.peer:
+                self.peer = peer
+                self.buckets.clear()
+
+    def _trim(self, now):
+        while self.buckets and now - self.buckets[0][0] >= self.window * self.ticks:
+            self.buckets.popleft()
+
+    def record(self, peer, direction, size):
+        if size <= 0:
+            return
+        with self.lock:
+            if not peer or peer != self.peer:
+                return
+            now = int(self.clock() * self.ticks)
+            self._trim(now)
+            if not self.buckets or self.buckets[-1][0] != now:
+                self.buckets.append([now, 0, 0])
+            self.buckets[-1][direction] += size
+
+    def sample(self, peer):
+        with self.lock:
+            self._trim(int(self.clock() * self.ticks))
+            rows = self.buckets if peer and peer == self.peer else ()
+            return {"toComputer": round(sum(r[1] for r in rows)/self.window),
+                    "toPhone": round(sum(r[2] for r in rows)/self.window),
+                    "windowSeconds": self.window}
+
+
+class PayloadReader:
+    def __init__(self, source, count):
+        self.source = source
+        self.count = count
+
+    def read(self, size=-1):
+        if 0 <= size <= 65536:
+            data = self.source.read(size)
+            self.count(len(data))
+            return data
+        chunks = []
+        while size != 0:
+            data = self.source.read(65536 if size < 0 else min(size, 65536))
+            if not data:
+                break
+            chunks.append(data)
+            self.count(len(data))
+            if size > 0:
+                size -= len(data)
+        return b"".join(chunks)
+
+    def __getattr__(self, attr):
+        return getattr(self.source, attr)
+
+
+class PayloadWriter:
+    def __init__(self, target, count):
+        self.target = target
+        self.count = count
+        self.enabled = False
+
+    def write(self, data):
+        if not self.enabled:
+            return self.target.write(data)
+        view = memoryview(data)
+        written = 0
+        while written < len(view):
+            part = view[written:written+65536]
+            size = self.target.write(part)
+            size = len(part) if size is None else size
+            if size <= 0:
+                raise OSError("Incomplete response write")
+            self.count(size)
+            written += size
+        return written
+
+    def __getattr__(self, attr):
+        return getattr(self.target, attr)
+
+
+traffic = LinkTraffic()
 
 
 def ensure_certificate():
@@ -40,7 +138,8 @@ def ensure_certificate():
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
                         "-subj", "/CN=Deutsch-B1", "-days", "3650", "-keyout", PAIR / "key",
                         "-out", PAIR / "cert"], check=True, stderr=subprocess.DEVNULL)
-        (PAIR / "key").chmod(0o600)
+    PAIR.chmod(0o700)
+    (PAIR / "key").chmod(0o600)
 
 
 APK = Path(__file__).resolve().parent / "android" / "DeutschB1.apk"
@@ -182,8 +281,8 @@ def save_devices(value):
 
 def desktop(req):
     """Only same-origin desktop requests can enable, approve or revoke a device."""
-    global expires, candidate, download
-    if (req.command != "POST" or req.headers.get("Origin") != "http://" + req.headers["Host"]
+    global expires, download
+    if (req.command != "POST" or req.headers.get("Origin") != "http://" + str(req.headers.get("Host") or "")
             or req.headers.get("X-Deutsch-Profile") != "1"):
         return req.send_error(403)
     try:
@@ -192,6 +291,10 @@ def desktop(req):
             return req.send_error(400)
         data = json.loads(req.rfile.read(length))
         action = data["action"]
+        if not isinstance(action, str) or action not in PAIR_ACTIONS:
+            return req.send_error(400)
+        if action in {"approve", "reject", "revoke"} and not re.fullmatch(r"[0-9a-f]{64}", data.get("id", "")):
+            return req.send_error(400)
         if action == "open":
             with lock:
                 ensure_certificate()
@@ -200,21 +303,27 @@ def desktop(req):
         with lock:
             now = time.monotonic()
             if action == "open" and not devices:
-                expires, candidate = now + 120, None
+                expires = now + 120
+                candidates.clear()
             elif action == "close":
                 download = None
-                expires, candidate = 0, None
+                expires = 0
+                candidates.clear()
+            elif action == "reject":
+                candidates.pop(data["id"], None)
             elif action == "approve":
-                if (devices or now >= expires or not candidate or data["id"] != candidate["id"]
-                        or not candidate.get("scanned")):
+                chosen = candidates.get(data["id"])
+                if devices or now >= expires or not chosen or not chosen.get("scanned"):
                     return req.send_error(409)
                 download = None
-                save_devices({candidate["id"]: candidate["name"]})
-                expires, candidate = 0, None
+                save_devices({chosen["id"]: chosen["name"]})
+                expires = 0
+                candidates.clear()
             elif action == "revoke":
                 save_devices({k: v for k, v in devices.items() if k != data["id"]})
                 last_seen.pop(data["id"], None)
                 if not devices:
+                    traffic.select(None)
                     for conn in connections:
                         try:
                             conn.shutdown(socket.SHUT_RDWR)
@@ -233,9 +342,13 @@ def desktop(req):
                 except (OSError, subprocess.SubprocessError):
                     download = None
             url = download["url"] if download and now < download["until"] and not devices else ""
+            pending = [{k: v for k, v in item.items() if k != "qr" or not item.get("scanned")}
+                       for item in candidates.values()] if now < expires else []
             reply = json.dumps(dict(download=url, certificate=download["certificate"] if url else "", sha256=download["sha256"] if url else "", seconds=max(0, int(expires-now)), devices=known, ip=ip,
                                     connected=any(now-last_seen.get(k, -100) < 15 for k in known),
-                                    candidate=candidate if now < expires else None)).encode()
+                                    throughput=traffic.sample(next(iter(known), None)) if known else None,
+                                    candidate=pending[0] if pending else None,
+                                    candidates=pending)).encode()
         req.send_response(200)
         req.send_header("Cache-Control", "no-store")
         req.send_header("Content-Type", "application/json")
@@ -255,14 +368,14 @@ def authorized(token):
     return hmac.compare_digest(hashlib.sha256(token.encode()).hexdigest(), identity)
 
 
-def accept_pair_scan(token, proof):
+def accept_pair_scan(token, proof, address):
     """Accept the desktop-only QR challenge for this live candidate."""
     if not re.fullmatch("[0-9a-f]{64}", token) or not re.fullmatch("[0-9a-f]{32}", proof):
         return False
     identity = hashlib.sha256(token.encode()).hexdigest()
     with lock:
-        chosen = candidate
-        if devices or time.monotonic() >= expires or not chosen or chosen["id"] != identity:
+        chosen = candidates.get(identity)
+        if devices or time.monotonic() >= expires or not chosen or chosen["address"] != address:
             return False
         if not hmac.compare_digest(chosen["qr"], proof):
             return False
@@ -271,15 +384,11 @@ def accept_pair_scan(token, proof):
 
 
 def discovery_reply(data, address):
-    global candidate
     probe = re.fullmatch(rb"B1-find ([0-9a-f]{32}) ([0-9a-f]{64})", data)
     if probe and devices:
         expected = hmac.new(fingerprint.encode(), probe[1], hashlib.sha256).hexdigest().encode()
         if hmac.compare_digest(expected, probe[2]):
             return b"Deutsch-B1!"
-    # Older paired apps use the exact certificate fingerprint.
-    if devices and fingerprint and data == ("Deutsch-B1?" + fingerprint).encode():
-        return b"Deutsch-B1!"
     if len(data) != 1400 or not data.startswith(b"B1-pair "):
         return
     with lock:
@@ -289,15 +398,17 @@ def discovery_reply(data, address):
         if not re.fullmatch(b"[0-9a-f]{64}", digest):
             return
         identity = digest.decode()
-        if candidate and candidate["id"] != identity:
+        if identity not in candidates and len(candidates) >= MAX_CANDIDATES:
             return
         # Both screens independently bind the comparison to the TLS key and phone secret.
         code = hashlib.sha256(fingerprint.encode() + digest).hexdigest()[:16].upper()
         name = re.sub(r"[^a-zA-Z0-9 ._-]", "", label[:50].decode(errors="ignore")) or "Android"
-        previous = candidate
-        candidate = dict(id=identity, code=code, name=name, address=address,
-                         qr=previous["qr"] if previous else secrets.token_hex(16),
-                         scanned=previous["scanned"] if previous else False)
+        previous = candidates.get(identity)
+        if previous and previous["address"] != address:
+            return
+        if not previous:
+            candidates[identity] = dict(id=identity, code=code, name=name, address=address,
+                                        qr=secrets.token_hex(16), scanned=False)
         return (PAIR / "cert").read_bytes()
 
 
@@ -316,6 +427,93 @@ def discover():
                         pass
 
 
+def allow_mobile_method(method, path):
+    if path == "/api/link-throughput":
+        return method == "GET"
+    if not ALLOWED.fullmatch(path) or ".." in path:
+        return False
+    if method in {"GET", "HEAD"}:
+        return (path.startswith("/media/") or path in {"/api/study-profile", "/api/movies", "/api/movie-trash"}
+                or path.endswith("/thumbnail"))
+    return method == "POST" and (
+        path in {"/api/study-profile", "/api/tv-transcript"} or path.startswith("/api/tv-recordings/")
+        or path.rsplit("/", 1)[-1] in {"title", "remove", "restore", "purge", "compatible"})
+
+
+def mobile_handler(handler, desktop_port):
+    class Mobile(handler):
+        mobile = True
+        _traffic_response_ok = False
+
+        def send_response(self, code, message=None):
+            self._traffic_response_ok = 200 <= code < 300
+            return super().send_response(code, message)
+
+        def end_headers(self):
+            super().end_headers()
+            if isinstance(self.wfile, PayloadWriter):
+                self.wfile.enabled = self._traffic_response_ok
+
+        def serve(self, body):
+            try:
+                path = urlsplit(self.path).path
+            except ValueError:
+                return self.send_error(400)
+            single_headers = ("Host", "Content-Length", "Origin", "X-Deutsch-Link", "X-Deutsch-QR",
+                              "X-Deutsch-Profile", "X-TV-Metadata", "Content-Type", "Range")
+            if (self.headers.get("Transfer-Encoding") is not None or
+                    any(len(self.headers.get_all(name, [])) > 1 for name in single_headers)):
+                return self.send_error(400)
+            if len(self.path) > 2048 or not self.path.startswith("/") or self.path.startswith("//"):
+                return self.send_error(400)
+            if path == "/api/pair/scan":
+                if (self.command != "HEAD" or self.path != path or not accept_pair_scan(
+                        self.headers.get("X-Deutsch-Link", ""), self.headers.get("X-Deutsch-QR", ""), self.client_address[0])):
+                    return self.send_error(403)
+                self.send_response(204)
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return
+            if (not authorized(self.headers.get("X-Deutsch-Link", ""))
+                    or not allow_mobile_method(self.command, path)):
+                return self.send_error(403)
+            identity = hashlib.sha256(self.headers["X-Deutsch-Link"].encode()).hexdigest()
+            with lock:
+                if identity not in devices:
+                    return self.send_error(403)
+                connections.add(self.connection)
+                last_seen[identity] = time.monotonic()
+                traffic.select(identity)
+            # Only an approved phone gets the longer media/profile upload timeout.
+            self.connection.settimeout(90)
+            host = f"127.0.0.1:{desktop_port}"
+            del self.headers["Host"], self.headers["Origin"]
+            self.headers["Host"] = host
+            self.headers["Origin"] = "http://" + host
+            source, target = self.rfile, self.wfile
+            try:
+                if path == "/api/link-throughput":
+                    sample = json.dumps(traffic.sample(identity)).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(sample)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(sample)
+                    return
+                if self.command == "POST":
+                    self.rfile = PayloadReader(source, lambda size: traffic.record(identity, 1, size))
+                if self.command != "HEAD":
+                    self.wfile = PayloadWriter(target, lambda size: traffic.record(identity, 2, size))
+                super().serve(body)
+            finally:
+                self.rfile, self.wfile = source, target
+                with lock:
+                    connections.discard(self.connection)
+
+    return Mobile
+
+
 def listen(handler, desktop_port):
     global devices, fingerprint
     while not (PAIR / "cert").exists():
@@ -325,38 +523,6 @@ def listen(handler, desktop_port):
         context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.load_cert_chain(PAIR / "cert", PAIR / "key")
         fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert((PAIR / "cert").read_text())).hexdigest()
-
-    class Mobile(handler):
-        mobile = True
-
-        def serve(self, body):
-            path = urlsplit(self.path).path
-            if path == "/api/pair/scan":
-                if (self.command != "HEAD" or self.path != path or not accept_pair_scan(
-                        self.headers.get("X-Deutsch-Link", ""), self.headers.get("X-Deutsch-QR", ""))):
-                    return self.send_error(403)
-                self.send_response(204)
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                return
-            if (not authorized(self.headers.get("X-Deutsch-Link", ""))
-                    or not ALLOWED.fullmatch(path) or ".." in path):
-                return self.send_error(403)
-            identity = hashlib.sha256(self.headers["X-Deutsch-Link"].encode()).hexdigest()
-            with lock:
-                if identity not in devices:
-                    return self.send_error(403)
-                connections.add(self.connection)
-                last_seen[identity] = time.monotonic()
-            host = f"127.0.0.1:{desktop_port}"
-            del self.headers["Host"], self.headers["Origin"]
-            self.headers["Host"] = host
-            self.headers["Origin"] = "http://" + host
-            try:
-                super().serve(body)
-            finally:
-                with lock:
-                    connections.discard(self.connection)
 
     class LAN(ThreadingHTTPServer):
         slots = threading.BoundedSemaphore(24)
@@ -371,20 +537,22 @@ def listen(handler, desktop_port):
                 raise
 
         def verify_request(self, request, address):
-            return same_lan(address[0], request.getsockname()[0])
+            with lock:
+                active = bool(devices) or time.monotonic() < expires
+            return active and same_lan(address[0], request.getsockname()[0])
 
         def process_request_thread(self, request, address):
             try:
                 request.settimeout(5)
                 with context.wrap_socket(request, server_side=True) as client:
-                    client.settimeout(90)
+                    client.settimeout(5)
                     self.finish_request(client, address)
             except OSError:
                 pass
             finally:
                 self.slots.release()
 
-    with LAN(("", PORT), Mobile) as server:
+    with LAN(("", PORT), mobile_handler(handler, desktop_port)) as server:
         threading.Thread(target=discover, daemon=True).start()
         server.serve_forever()
 
