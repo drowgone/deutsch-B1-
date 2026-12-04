@@ -6,6 +6,9 @@ function openWifi(){
   panel.innerHTML=`
     <div><h2 id="wifi-heading">Wi-Fi orqali ulash</h2><button data-close aria-label="Yopish">×</button></div>
     <p data-info></p>
+    <figure data-install hidden><img alt="Android ilovasini yuklash QR kodi">
+      <figcaption>Telefon kamerasi bilan skanerlang va Deutsch B1 ilovasini o‘rnating. Kod 5 daqiqa amal qiladi. Keyin «Telefon ulash»ni bosing.</figcaption>
+    </figure>
     <details hidden><summary>IP manzilini qo‘lda kiritish</summary><input aria-label="Kompyuter IP manzili" inputmode="decimal" placeholder="192.168.…"></details>
     <strong data-code hidden></strong>
     <p role="status"></p>
@@ -38,7 +41,7 @@ function openWifi(){
     try{
       const r=await api({action:task,id,ip:urlIP,code:current?.code});
       if(!panel.open){
-        if(task==='open')api({action:'close'}).catch(()=>{});
+        if(['install','open','revoke'].includes(task))api({action:'close'}).catch(()=>{});
         return;
       }
       if(phone){
@@ -62,12 +65,25 @@ function openWifi(){
       }
       status.textContent=windowOpen?[current?.name||'Telefon kutilmoqda',r.ip,r.seconds+' s'].join(' · '):
         task==='approve'?'Ruxsat berildi. Telefonda ham tasdiqlang.':task==='revoke'?'Ruxsat bekor qilindi.':'';
+      const paired=Object.keys(r.devices).length>0, qr=q('[data-install]');
+      btn.hidden=paired;
+      if(paired)info.textContent='Bitta telefon juftlangan. Boshqasini ulash uchun avval shu telefonni uzing.';
+      qr.hidden=paired || !r.download || windowOpen;
+      if(!qr.hidden && qr.dataset.url!==r.download){
+        const {default:qrcode}=await import('./qr-code.js');
+        const image=qrcode(0,'M');
+        image.addData(r.download);image.make();
+        qr.querySelector('img').src=image.createDataURL(5,20);
+        qr.dataset.url=r.download;
+      }
+      if(!paired && !windowOpen && !r.download)
+        status.textContent='QR kod uchun mahalliy tarmoqni tekshiring va oynani qayta oching.';
       if(JSON.stringify(r.devices)!==deviceList){
         deviceList=JSON.stringify(r.devices);
         q('section').replaceChildren();
         for(const [id,name] of Object.entries(r.devices)){
           const row=document.createElement('div'),remove=document.createElement('button');
-          row.textContent=name+(id==='legacy'?'':' · '+id.slice(0,4));
+          row.textContent=name;
           remove.textContent='Uzish';
           remove.onclick=()=>{
             if(remove.textContent==='Uzish'){remove.textContent='Tasdiqlash';setTimeout(()=>remove.textContent='Uzish',4000);}
@@ -76,7 +92,7 @@ function openWifi(){
           row.append(remove);q('section').append(row);
         }
       }
-      if(windowOpen)timer=setTimeout(()=>run('status'),800);
+      if(panel.open && (windowOpen || r.download))timer=setTimeout(()=>run('status'),windowOpen?800:3000);
     }catch{
       status.textContent=phone?(task==='confirm'?'Avval kompyuterda tasdiqlang. Vaqt tugagan bo‘lsa, oynani qayta oching.':'Kompyuter topilmadi. Juftlashni qayta oching yoki IP manzilini kiriting.'):
         'Serverni va juftlash vaqtini tekshiring. Qayta ulash uchun oynani qayta oching.';
@@ -86,11 +102,11 @@ function openWifi(){
   q('[data-close]').onclick=()=>panel.close();
   panel.onclose=()=>{
     clearTimeout(timer);
-    if(windowOpen)api({action:'close'}).catch(()=>{});
+    if(!phone)api({action:'close'}).catch(()=>{});
     panel.remove();
   };
   panel.showModal();
-  run(phone?'search':'status');
+  run(phone?'search':'install');
 }
 document.querySelector('#wifi-link').onclick=openWifi;
 

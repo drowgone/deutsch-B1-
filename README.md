@@ -53,9 +53,13 @@ Ekranga tegish ovozni o‘chiradi yoki yoqadi. **Jonli efirga qaytish** tugmasi 
 
 ### Birinchi ulanish
 
-1. Kompyuterda yuqoridagi **Wi-Fi → Telefon ulash** tugmasini bosing.
+1. Kompyuter va telefonni bir xil ishonchli Wi-Fi tarmog‘iga yoki telefon hotspotiga ulang. Platformadagi **Wi-Fi** belgisini bosing. Telefon juftlanmagan bo‘lsa, QR kodni telefon kamerasi bilan skanerlang. **DeutschB1.apk** faylini yuklab, Android o‘rnatish oynasida tasdiqlang. Ilova allaqachon o‘rnatilgan bo‘lsa, bu bosqichni o‘tkazing. Kompyuterda **Telefon ulash**ni bosing.
 2. Ikki daqiqa ichida telefonda **Kompyuter belgisi → Kompyuterni topish**ni bosing. Avtomatik qidirish ishlamasa, kompyuter oynasidagi IP manzilini kiriting.
 3. **Ikkala ekrandagi kodni to‘liq solishtiring.** Kodlar bir xil bo‘lsagina avval kompyuterda, keyin telefonda tasdiqlang.
+
+Bir vaqtning o‘zida faqat **bitta telefon** juftlanadi. Telefon oflayn bo‘lsa ham joy band qoladi. Juftlash tasdiqlanganda, oyna yopilganda yoki 5 daqiqadan so‘ng yuklash havolasi ishlamaydi. Yangi kod olish uchun oynani qayta oching.
+
+QR kodi mahalliy yaratiladi. Linuxda `iproute2` kerak. Vaqtinchalik HTTP porti faqat shu xususiy IPv4 tarmog‘iga `android/DeutschB1.apk` faylini beradi. APK yuklash shifrlanmagan. Ishonchli tarmoqdan foydalaning va zarur bo‘lsa, faylning SHA-256 qiymatini kompyuterdagi nusxa bilan solishtiring. Juftlash va keyingi sinxronlash sertifikati tekshiriladigan TLS orqali ishlaydi. Eski umumiy ADB kaliti bilan ulangan telefonni Wi-Fi orqali qayta juftlang.
 
 Shundan keyin qurilmalar bir tarmoqda avtomatik ulanadi. Juftlash va sinxronlash uchun ADB kerak emas. Telefon yo‘qolsa, kompyuterdagi Wi-Fi oynasida o‘sha qurilma yonidagi **Uzish → Tasdiqlash**ni bosing.
 

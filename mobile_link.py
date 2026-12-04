@@ -3,17 +3,15 @@ import hashlib
 import hmac
 import ipaddress
 import json
-import os
 from pathlib import Path
 import re
 import secrets
 import socket
 import ssl
 import subprocess
-import sys
 import threading
 import time
-from http.server import ThreadingHTTPServer
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit
 
 PAIR = Path(__file__).resolve().parent / ".platform-data" / "lan"
@@ -29,7 +27,7 @@ lock = threading.Lock()
 ready = threading.Event()
 expires = 0
 candidate = None
-devices = {}
+devices = dict(list(json.loads((PAIR / "devices.json").read_text()).items())[:1]) if (PAIR / "devices.json").exists() else {}
 last_seen = {}
 fingerprint = ""
 
@@ -43,18 +41,75 @@ def ensure_certificate():
         (PAIR / "key").chmod(0o600)
 
 
-def pair(adb):
-    os.umask(0o077)
-    ensure_certificate()
-    if not (PAIR / "token").exists():
-        (PAIR / "token").write_text(secrets.token_hex(32))
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-        s.connect(("192.0.2.1", 9))  # route selection only
-        host = s.getsockname()[0]
-    config = dict(host=host, cert=(PAIR / "cert").read_text(), token=(PAIR / "token").read_text())
-    subprocess.run([adb, "shell", "-T", "run-as uz.deutschb1.mobile sh -c "
-                    "'mkdir -p files && cat > files/pair.tmp && mv files/pair.tmp files/pair.json'"],
-                   input=json.dumps(config).encode(), check=True)
+APK = Path(__file__).resolve().parent / "android" / "DeutschB1.apk"
+download = None
+PRIVATE = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
+
+
+def local_network(ip):
+    # Use the actual interface mask. A private address alone is insufficient.
+    interfaces = json.loads(subprocess.check_output(["ip", "-j", "-4", "addr", "show", "up"], timeout=2))
+    for interface in interfaces:
+        for addr in interface.get("addr_info", []):
+            if addr.get("local") == ip:
+                net = ipaddress.ip_network((ip, addr["prefixlen"]), strict=False)
+                if any(net.subnet_of(block) for block in PRIVATE):
+                    return net
+    raise OSError("No private LAN")
+
+
+def offer_download(ip):
+    global download
+    if devices or not APK.is_file():
+        return
+    net = local_network(ip)
+    path = "/" + secrets.token_urlsafe(24) + "/DeutschB1.apk"
+
+    def active():
+        return download is offer and not devices and time.monotonic() < offer["until"]
+
+    class Install(BaseHTTPRequestHandler):
+        timeout = 10
+
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            if (self.path != path or self.headers.get("Host") != authority
+                    or ipaddress.ip_address(self.client_address[0]) not in net):
+                return self.send_error(403)
+            try:
+                if local_network(ip) != net:
+                    return self.send_error(403)
+                with APK.open("rb") as src:
+                    with lock:
+                        if not active():
+                            return self.send_error(403)
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/vnd.android.package-archive")
+                        self.send_header("Content-Disposition", 'attachment; filename="DeutschB1.apk"')
+                        self.send_header("Content-Length", str(APK.stat().st_size))
+                        self.send_header("Cache-Control", "no-store")
+                        self.end_headers()
+                    if self.command == "GET":
+                        while active() and (block := src.read(65536)):
+                            self.wfile.write(block)
+            except (OSError, subprocess.SubprocessError):
+                return
+
+        do_HEAD = do_GET
+
+    server = ThreadingHTTPServer((ip, 0), Install)
+    authority = f"{ip}:{server.server_port}"
+    offer = download = {"url": "http://" + authority + path, "until": time.monotonic()+300}
+
+    def serve():
+        with server:
+            server.timeout = 0.5
+            while active():
+                server.handle_request()
+
+    threading.Thread(target=serve, daemon=True).start()
 
 
 def save_devices(value):
@@ -67,7 +122,7 @@ def save_devices(value):
 
 def desktop(req):
     """Only same-origin desktop requests can enable, approve or revoke a device."""
-    global expires, candidate
+    global expires, candidate, download
     if (req.command != "POST" or req.headers.get("Origin") != "http://" + req.headers["Host"]
             or req.headers.get("X-Deutsch-Profile") != "1"):
         return req.send_error(403)
@@ -84,30 +139,34 @@ def desktop(req):
                 return req.send_error(503)
         with lock:
             now = time.monotonic()
-            if action == "open":
+            if action == "open" and not devices:
                 expires, candidate = now + 120, None
             elif action == "close":
+                download = None
                 expires, candidate = 0, None
             elif action == "approve":
-                if now >= expires or not candidate or data["id"] != candidate["id"]:
+                if devices or now >= expires or not candidate or data["id"] != candidate["id"]:
                     return req.send_error(409)
-                save_devices({**devices, candidate["id"]: candidate["name"]})
+                download = None
+                save_devices({candidate["id"]: candidate["name"]})
                 expires, candidate = 0, None
             elif action == "revoke":
-                if data["id"] == "legacy":
-                    (PAIR / "token").unlink(missing_ok=True)
-                else:
-                    save_devices({k: v for k, v in devices.items() if k != data["id"]})
+                save_devices({k: v for k, v in devices.items() if k != data["id"]})
+                last_seen.pop(data["id"], None)
             known = dict(devices)
-            if (PAIR / "token").exists():
-                known["legacy"] = "ADB orqali juftlangan qurilmalar"
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
                 try:
                     sock.connect(("192.0.2.1", 9))
                     ip = sock.getsockname()[0]
                 except OSError:
                     ip = ""
-            reply = json.dumps(dict(seconds=max(0, int(expires-now)), devices=known, ip=ip,
+            if action in ("install", "revoke") and not devices and ip:
+                try:
+                    offer_download(ip)
+                except (OSError, subprocess.SubprocessError):
+                    download = None
+            url = download["url"] if download and now < download["until"] and not devices else ""
+            reply = json.dumps(dict(download=url, seconds=max(0, int(expires-now)), devices=known, ip=ip,
                                     connected=any(now-last_seen.get(k, -100) < 15 for k in known),
                                     candidate=candidate if now < expires else None)).encode()
         req.send_response(200)
@@ -125,12 +184,7 @@ def desktop(req):
 def authorized(token):
     if not re.fullmatch("[0-9a-f]{64}", token):
         return False
-    if hashlib.sha256(token.encode()).hexdigest() in devices:
-        return True
-    try:
-        return hmac.compare_digest((PAIR / "token").read_text(), token)
-    except FileNotFoundError:
-        return False
+    return bool(devices) and hmac.compare_digest(hashlib.sha256(token.encode()).hexdigest(), next(iter(devices)))
 
 
 def discovery_reply(data, address):
@@ -140,7 +194,7 @@ def discovery_reply(data, address):
     if len(data) != 1400 or not data.startswith(b"B1-pair "):
         return
     with lock:
-        if time.monotonic() >= expires:
+        if devices or time.monotonic() >= expires:
             return
         digest, _, label = data[8:].strip().partition(b" ")
         if not re.fullmatch(b"[0-9a-f]{64}", digest):
@@ -178,8 +232,6 @@ def listen(handler, desktop_port):
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(PAIR / "cert", PAIR / "key")
         fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert((PAIR / "cert").read_text())).hexdigest()
-        if (PAIR / "devices.json").exists():
-            devices = json.loads((PAIR / "devices.json").read_text())
 
     class Mobile(handler):
         mobile = True
@@ -191,7 +243,7 @@ def listen(handler, desktop_port):
                 return self.send_error(403)
             identity = hashlib.sha256(self.headers["X-Deutsch-Link"].encode()).hexdigest()
             with lock:
-                last_seen[identity if identity in devices else "legacy"] = time.monotonic()
+                last_seen[identity] = time.monotonic()
             host = f"127.0.0.1:{desktop_port}"
             del self.headers["Host"], self.headers["Origin"]
             self.headers["Host"] = host
@@ -217,4 +269,4 @@ def listen(handler, desktop_port):
 
 
 if __name__ == "__main__":
-    pair(sys.argv[1])
+    raise SystemExit("Juftlash uchun platformadagi Wi-Fi tugmasidan foydalaning.")

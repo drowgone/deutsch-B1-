@@ -36,3 +36,35 @@ class PairingTests(unittest.TestCase):
             self.assertIsNone(link.discovery_reply(b"Deutsch-B1?" + b"00"*32, "192.168.0.2"))
             self.assertEqual(link.discovery_reply(b"Deutsch-B1?" + b"ff"*32, "192.168.0.2"), b"Deutsch-B1!")
         self.assertIsNone(link.ALLOWED.fullmatch("/api/pair"))
+
+    def test_install_gate(self):
+        import ipaddress
+        from urllib.request import build_opener, ProxyHandler
+        from urllib.error import URLError
+        client = build_opener(ProxyHandler({}))
+        with tempfile.TemporaryDirectory() as tmp, patch.multiple(
+                link, APK=Path(tmp)/"app.apk", download=None, devices={}), patch.object(
+                link, "local_network", return_value=ipaddress.ip_network("127.0.0.0/8")) as network:
+            link.APK.write_bytes(b"test APK")
+            link.offer_download("127.0.0.1")
+            url = link.download["url"]
+            with client.open(url, timeout=2) as response:
+                self.assertEqual(response.read(), b"test APK")
+            with self.assertRaises(URLError):
+                client.open(url + "/other", timeout=2)
+            network.return_value = ipaddress.ip_network("192.168.0.0/24")
+            with self.assertRaises(URLError):
+                client.open(url, timeout=2)
+            network.return_value = ipaddress.ip_network("127.0.0.0/8")
+            link.devices = {"paired": "Phone"}
+            with self.assertRaises(URLError):
+                client.open(url, timeout=2)
+            link.download = None
+            link.offer_download("127.0.0.1")
+            self.assertIsNone(link.download)
+
+    def test_second_phone_cannot_pair(self):
+        request = ("B1-pair " + "a"*64 + " Phone").ljust(1400).encode()
+        with patch.multiple(link, devices={"first":"Phone"}, candidate=None,
+                            expires=time.monotonic()+120):
+            self.assertIsNone(link.discovery_reply(request,"192.168.0.2"))
