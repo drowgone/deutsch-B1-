@@ -9,5 +9,8 @@ __pycache__/
 *.tar
 *.tar.*
 *.mkv
+*.jks
+*.keystore
+keystore.properties
 .env
 .env.*
