@@ -112,7 +112,7 @@ class LibraryLink private constructor(private val context: Context) {
                     peer.config.put("code",code)
                     candidate = peer
                     expires = SystemClock.elapsedRealtime()+120000
-                    return JSONObject().put("code",code).put("ip",reply.address.hostAddress)
+                    return JSONObject().put("id",id).put("code",code).put("ip",reply.address.hostAddress)
                 }
             }
             throw IOException()

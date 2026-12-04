@@ -13,6 +13,9 @@ function openWifi(){
       <details data-checksum hidden><summary>APK faylini tekshirish · SHA-256</summary><small style="overflow-wrap:anywhere"></small></details>
     </figure>
     <details hidden><summary>IP manzilini qo‘lda kiritish</summary><input aria-label="Kompyuter IP manzili" inputmode="decimal" placeholder="192.168.…"></details>
+    <img hidden data-pair-image alt="Telefonni juftlash QR kodi" style="margin:auto;max-width:100%">
+    <button hidden data-scan style="width:100%;padding:12px;border-radius:12px;background:#fbbf24;color:#0f172a;font-weight:700">QR kodni skanerlash</button>
+    <video hidden playsinline muted style="width:100%;max-height:35vh;border-radius:12px"></video>
     <strong data-code hidden></strong>
     <p role="status"></p>
     <button data-action-wifi></button>
@@ -35,6 +38,51 @@ function openWifi(){
     info.textContent='Kod ikkala ekranda aynan bir xil bo‘lsa, avval kompyuterda, keyin telefonda tasdiqlang.';
     btn.textContent='Kod bir xil · Tasdiqlash';
   }
+  const scan=q('[data-scan]'), video=q('video'), pairImage=q('[data-pair-image]');
+  const payload=r=>'B1:'+r.id+':'+r.code;
+  let scanning=false, deadline=0;
+  function stopCamera(){
+    scanning=false;
+    video.srcObject?.getTracks().forEach(track=>track.stop());
+    video.srcObject=null;
+    video.hidden=true;
+  }
+  scan.onclick=async()=>{
+    if(scan.disabled || busy)return;
+    scanning=true;scan.disabled=true;btn.hidden=true;
+    status.textContent='Kompyuterdagi juftlash QR kodini kameraga ko‘rsating.';
+    try{
+      await import('./jsQR-1.4.js');
+      if(!scanning)return;
+      video.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});
+      if(!scanning || document.hidden)return;
+      video.hidden=false;
+      await video.play();
+      const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+      canvas.width=640;canvas.height=Math.round(640*video.videoHeight/video.videoWidth);
+      while(scanning && panel.open && performance.now()<deadline){
+        ctx.drawImage(video,0,0,canvas.width,canvas.height);
+        const frame=ctx.getImageData(0,0,canvas.width,canvas.height);
+        const result=window.jsQR(frame.data,frame.width,frame.height,{inversionAttempts:'dontInvert'});
+        if(result?.data===payload(current)){
+          scan.hidden=true;
+          info.textContent='QR kod mos keldi. Kompyuterda tasdiqlang.';
+          status.textContent='Ruxsat kutilmoqda…';
+          timer=setTimeout(()=>run('confirm'),900);
+          return;
+        }
+        if(result)status.textContent='Bu kod mos emas. Joriy juftlash kodini skanerlang.';
+        await new Promise(resolve=>setTimeout(resolve,200));
+      }
+      if(performance.now()>=deadline)status.textContent='Vaqt tugadi. Juftlashni qayta oching.';
+    }catch{
+      status.textContent='Kameraga ruxsat bering yoki ikkala ekrandagi kodni solishtiring.';
+    }finally{
+      stopCamera();scan.disabled=false;btn.hidden=scan.hidden;
+    }
+  };
+  const hideCamera=()=>{if(document.hidden)stopCamera()};
+  document.addEventListener('visibilitychange',hideCamera);
   async function run(task,id){
     if(busy)return;
     busy=true;clearTimeout(timer);
@@ -50,6 +98,9 @@ function openWifi(){
       if(phone){
         if(task==='search'){
           current=r;action='confirm';compare(r.code);q('details:not([data-checksum])').hidden=true;
+          deadline=performance.now()+120000;
+          scan.hidden=false;
+          info.textContent='Juftlash QR kodini skanerlang yoki ikkala kodni solishtirib, avval kompyuterda tasdiqlang.';
           status.textContent='Kompyuter · '+r.ip;
         }else{
           panel.close();showToast('Wi-Fi ulandi.','success');checkLink();profileSync.libraryPoll();
@@ -60,14 +111,25 @@ function openWifi(){
       windowOpen=r.seconds>0;
       action=current?'approve':windowOpen?'close':'open';
       code.hidden=!current;
-      if(current)compare(current.code);
+      pairImage.hidden=!current;
+      if(current){
+        compare(current.code);
+        info.textContent='Telefonda QR kodni skanerlang. Faqat telefoningizda «QR kod mos keldi» chiqsa yoki ikkala kod bir xil bo‘lsa tasdiqlang.';
+        if(pairImage.dataset.key!==payload(current)){
+          const {default:qrcode}=await import('./qr-code.js');
+          const image=qrcode(0,'M');
+          image.addData(payload(current));image.make();
+          pairImage.src=image.createDataURL(6,24);
+          pairImage.dataset.key=payload(current);
+        }
+      }
       else{
         btn.textContent=windowOpen?'Bekor qilish':'Telefon ulash';
         info.textContent=windowOpen?'Telefonda Wi-Fi belgisi → Kompyuterni topish tugmasini bosing.':
           'Kompyuter va telefonni bir Wi-Fi tarmog‘iga yoki telefon hotspotiga ulang.';
       }
       status.textContent=windowOpen?[current?.name||'Telefon kutilmoqda',r.ip,r.seconds+' s'].join(' · '):
-        task==='approve'?'Ruxsat berildi. Telefonda ham tasdiqlang.':task==='revoke'?'Ruxsat bekor qilindi.':'';
+        task==='approve'?'Ruxsat berildi. Qo‘lda ulayotgan bo‘lsangiz, telefonda ham tasdiqlang.':task==='revoke'?'Ruxsat bekor qilindi.':'';
       const paired=Object.keys(r.devices).length>0, qr=q('[data-install]');
       btn.hidden=paired;
       if(paired)info.textContent='Bitta telefon juftlangan. Boshqasini ulash uchun avval shu telefonni uzing.';
@@ -101,6 +163,10 @@ function openWifi(){
       }
       if(panel.open && (windowOpen || r.download))timer=setTimeout(()=>run('status'),windowOpen?800:3000);
     }catch{
+      if(phone && task==='confirm' && scan.hidden && panel.open && performance.now()<deadline){
+        timer=setTimeout(()=>run('confirm'),2200);
+        return;
+      }
       status.textContent=phone?(task==='confirm'?'Avval kompyuterda tasdiqlang. Vaqt tugagan bo‘lsa, oynani qayta oching.':'Kompyuter topilmadi. Juftlashni qayta oching yoki IP manzilini kiriting.'):
         'Serverni va juftlash vaqtini tekshiring. Qayta ulash uchun oynani qayta oching.';
     }finally{busy=false;btn.disabled=false;}
@@ -108,6 +174,8 @@ function openWifi(){
   btn.onclick=()=>run(action,current?.id);
   q('[data-close]').onclick=()=>panel.close();
   panel.onclose=()=>{
+    document.removeEventListener('visibilitychange',hideCamera);
+    stopCamera();
     clearTimeout(timer);
     if(!phone)api({action:'close'}).catch(()=>{});
     panel.remove();

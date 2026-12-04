@@ -36,6 +36,7 @@ import java.util.Locale
 
 class MainActivity : Activity() {
     private val origin = "http://127.0.0.1:8743/"
+    private var cameraRequest: PermissionRequest? = null
     private lateinit var web: WebView
     private lateinit var layout: LinearLayout
     private val link by lazy { LibraryLink.get(this) }
@@ -126,6 +127,21 @@ class MainActivity : Activity() {
             }
         }
         web.webChromeClient = object : WebChromeClient() {
+            override fun onPermissionRequest(request: PermissionRequest) {
+                val video = arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
+                if (request.origin.toString().trimEnd('/') != origin.trimEnd('/') ||
+                    !request.resources.contentEquals(video) || cameraRequest != null) {
+                    request.deny()
+                } else if (checkSelfPermission(android.Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                    request.grant(video)
+                } else {
+                    cameraRequest = request
+                    requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 19)
+                }
+            }
+            override fun onPermissionRequestCanceled(request: PermissionRequest) {
+                if (request === cameraRequest) cameraRequest = null
+            }
             override fun onJsPrompt(v: WebView, url: String, message: String, value: String, result: JsPromptResult): Boolean {
                 if (url != origin || message != "deutsch-android") return false
                 val data = JSONObject(value)
@@ -430,6 +446,12 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 19) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+                cameraRequest?.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+            else cameraRequest?.deny()
+            cameraRequest = null
+        }
         if (requestCode == 8) noticeResult()
     }
 
