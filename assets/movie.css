@@ -268,11 +268,11 @@ body:has(.tv-console.movie-expanded) { overflow:hidden; }
   }
 }
 
-/* Overlay the TV transport so hiding it never changes the video geometry. */
-.tv-console .movie-desk {position:absolute;inset:auto 0 0;z-index:2;background:var(--bg-card);transition:opacity .2s ease}
-.tv-console.movie-idle .movie-desk {opacity:0;pointer-events:none}
-.tv-console.movie-idle video {cursor:none}
-.tv-console:not(.movie-idle) .movie-caption {bottom:calc(var(--tv-desk-height,4rem) + .5rem)}
+/* Overlay the fullscreen TV transport so hiding it never changes the video geometry. */
+.tv-console:is(:fullscreen,.movie-expanded) .movie-desk {position:absolute;inset:auto 0 0;z-index:2;background:var(--bg-card);transition:opacity .2s ease}
+.tv-console:is(:fullscreen,.movie-expanded).movie-idle .movie-desk {opacity:0;pointer-events:none}
+.tv-console:is(:fullscreen,.movie-expanded).movie-idle video {cursor:none}
+.tv-console:is(:fullscreen,.movie-expanded):not(.movie-idle) .movie-caption {bottom:calc(var(--tv-desk-height,4rem) + .5rem)}
 @media(prefers-reduced-motion:reduce){.tv-console .movie-desk,.tv-console.mobile-full .movie-desk{transition:none}}
 .tv-record-badge{position:absolute;top:.65rem;left:.65rem;padding:.2rem .5rem;border-radius:.5rem;color:white;background:#a62320;font-weight:750;font-size:.72rem;pointer-events:none}
 .tv-record-badge[hidden]{display:none}.tv-console [data-tv-record][aria-pressed=true]{background:#a62320;color:white}

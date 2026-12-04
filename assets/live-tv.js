@@ -347,9 +347,9 @@ const liveTV = (() => {
     function reveal(){
       clearTimeout(idleTimer);
       panel.classList.remove('movie-idle');
-      if (!playing || failed) return;
+      if (!panel.matches(":fullscreen,.movie-expanded") || !playing || failed) return;
       idleTimer=setTimeout(()=>{
-        if (!extras.hidden || held || channelsPanel.matches(':popover-open') || !menu.hidden || (CSS.supports('selector(select:open)') && desk.querySelector('select:open')) || (keyboard && desk.contains(document.activeElement))) return;
+        if (!panel.matches(":fullscreen,.movie-expanded") || !extras.hidden || held || channelsPanel.matches(':popover-open') || !menu.hidden || (CSS.supports('selector(select:open)') && desk.querySelector('select:open')) || (keyboard && desk.contains(document.activeElement))) return;
         panel.classList.add('movie-idle');
       },2400);
     }
