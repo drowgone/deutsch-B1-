@@ -6161,7 +6161,7 @@
       }
       for (const timer of document.querySelectorAll(".focus-timer")) {
         timer.dataset.focusMode = pomodoro ? 'pomodoro' : 'normal';
-        timer.toggleAttribute('data-tomato-timer', sauce && pomodoro && !footerTimer.contains(timer));
+        timer.toggleAttribute('data-tomato-timer', pomodoro && !footerTimer.contains(timer));
         const modeButton = timer.querySelector('.focus-tomato');
         modeButton?.setAttribute('aria-pressed', String(pomodoro));
         if (modeButton) {
@@ -6192,9 +6192,9 @@
           breakButton.setAttribute('aria-pressed', String(breakEnabled));
           const dripsButton = timer.querySelector('[data-action="timer-drips"]');
           dripsButton.hidden = !pomodoro;
-          if(window.androidBase)dripsButton.setAttribute('aria-label','Kartalardagi sous effektlari');
+          if(window.androidBase)dripsButton.setAttribute('aria-label','Boshqa kartalardagi sous effektlari');
           dripsButton.setAttribute('aria-pressed', String(dripsEnabled));
-          dripsButton.title = window.androidBase ? (sauce?'Sousni o‘chirish':'Sousni yoqish') : dripsEnabled ? 'Sous tomchilarini to‘xtatish' : 'Sous tomchilarini yoqish';
+          dripsButton.title = window.androidBase ? (sauce?'Sousni faqat taymerda qoldirish':'Barcha kartalarda sousni yoqish') : dripsEnabled ? 'Sous tomchilarini to‘xtatish' : 'Sous tomchilarini yoqish';
         }
         const progress = timer.querySelector('[data-focus-progress]');
         progress.max = total;
@@ -7276,7 +7276,7 @@
         if(window.androidBase){
           localStorage.phoneSauce=localStorage.phoneSauce==='off'?'on':'off';
           syncFocusTimer();
-          showToast(localStorage.phoneSauce==='on'?'Sous effektlari yoqildi':'Sous effektlari o‘chirildi');
+          showToast(localStorage.phoneSauce==='on'?'Sous effektlari yoqildi':'Sous faqat Pomodoro taymerida qoldi');
           return;
         }
         workspace.tomatoDripsEnabled = workspace.tomatoDripsEnabled === false;
