@@ -31,7 +31,6 @@
     sub.id='phone-study';
     sub.setAttribute('aria-label','O‘quv bo‘limlari');
     document.body.prepend(top,sub);
-    top.after(document.querySelector('.german-bar'));
     document.body.append(bottom);
     top.querySelector('strong').after(document.getElementById('focus-timer-dock'));
     top.querySelector('[data-search]').onclick=()=>document.getElementById('global-search-btn').click();

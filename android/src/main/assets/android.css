@@ -168,7 +168,8 @@ html { scroll-padding-block:60px 82px }
   .phone-sheet[open] {animation:phone-up .25s cubic-bezier(.2,.7,.3,1)}
   @keyframes phone-up {from{opacity:.6;transform:translateY(32px)}}
 }
-body > .german-bar {height:3px;top:54px;z-index:39}
+/* The native status bar carries this stripe on Android. */
+body > .german-bar {display:none}
 body #speech-captions {bottom:calc(var(--tabs-height) + 8px)}
 body #toast-container {bottom:calc(var(--tabs-height) + 12px)}
 body:has(#speech-captions:not([hidden])) #toast-container {bottom:calc(var(--tabs-height) + 7rem)}
@@ -189,7 +190,7 @@ body:has(#speech-captions:not([hidden])) #toast-container {bottom:calc(var(--tab
 #app-root .media-hub:not([data-mode]) [data-media=tv] .media-name::after {content:'Jonli efir'}
 @media(max-height:500px) {
   body {--tabs-height:52px}
-  #phone-header,body > .german-bar {position:static}
+  #phone-header {position:static}
   #phone-tabs button {flex-direction:row}
 }
 #app-root .focus-dashboard .focus-actions {width:100%;gap:5px}

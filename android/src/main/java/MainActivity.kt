@@ -19,6 +19,7 @@ import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -61,6 +62,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         setContentView(layout)
+        installStatusFlag()
         theme()
         WebView.setWebContentsDebuggingEnabled(applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
         web = WebView(this)
@@ -227,12 +229,33 @@ class MainActivity : Activity() {
         web.post { if (!isDestroyed) web.evaluateJavascript("androidSpeech($id,'$event',$offset)", null) }
     }
 
+    // Paint only the system inset. Android keeps ownership of the status icons,
+    // notification gestures, cutout positioning and keyboard resize behavior.
+    private fun installStatusFlag() {
+        val decor = window.decorView
+        window.statusBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= 29) window.isStatusBarContrastEnforced = false
+        val stripes = listOf("#111827", "#dc2626", "#f59e0b").map {
+            ColorDrawable(Color.parseColor(it))
+        }
+        stripes.forEach { decor.overlay.add(it) }
+        val position = IntArray(2)
+        decor.viewTreeObserver.addOnGlobalLayoutListener {
+            layout.getLocationInWindow(position)
+            val width = decor.width
+            val top = if (immersive || fullscreen != null || isInPictureInPictureMode) 0
+                      else position[1].coerceIn(0, decor.height)
+            stripes.forEachIndexed { index, stripe ->
+                stripe.setBounds(width * index / 3, 0, width * (index + 1) / 3, top)
+            }
+        }
+    }
+
     private fun theme() {
         val surface = if (dark) Color.parseColor("#111827") else Color.WHITE
-        window.statusBarColor = surface
         window.navigationBarColor = surface
         if (fullscreen == null && !immersive) window.decorView.systemUiVisibility = if (dark) 0 else
-            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
     }
 
     private fun noticesAllowed(): Boolean {
