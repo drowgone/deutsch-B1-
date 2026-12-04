@@ -25,7 +25,19 @@ function openWifi(){
       headers:{'X-Deutsch-Profile':'1','Content-Type':'application/json'},body:JSON.stringify(data),
       signal:AbortSignal.timeout(9000)});
     if(!response.ok)throw Error();
-    return response.json();
+    const result=await response.json();
+    // An older server may still be finishing a film during an upgrade.
+    if(!phone && !('download' in result) && !Object.keys(result.devices).length){
+      try{
+        const op=['install','revoke'].includes(data.action)?'install':data.action==='close'?'close':'status';
+        const bridge=await fetch('http://127.0.0.1:18745/'+op,{method:'POST',redirect:'error',signal:AbortSignal.timeout(1800)});
+        if(bridge.ok){
+          const url=await bridge.text();
+          if(!url || (new URL(url).hostname===result.ip && /^http:\/\/[0-9.]+:\d+\/[\w-]{32}\/DeutschB1\.apk$/.test(url)))result.download=url;
+        }
+      }catch{}
+    }
+    return result;
   };
   function compare(value){
     code.hidden=false;code.textContent=value.match(/.{4}/g).join(' ');
@@ -77,7 +89,8 @@ function openWifi(){
         qr.dataset.url=r.download;
       }
       if(!paired && !windowOpen && !r.download)
-        status.textContent='QR kod uchun mahalliy tarmoqni tekshiring va oynani qayta oching.';
+        status.textContent=!('download' in r)?'Serverning eski versiyasi ishlayapti. Server yangilangach Wi-Fi oynasini qayta oching.':
+          'QR kodni yangilash uchun oynani qayta oching. Kompyuter mahalliy tarmoqqa ulangan bo‘lsin.';
       if(JSON.stringify(r.devices)!==deviceList){
         deviceList=JSON.stringify(r.devices);
         q('section').replaceChildren();
