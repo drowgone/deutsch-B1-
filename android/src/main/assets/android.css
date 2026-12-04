@@ -65,8 +65,9 @@ html { scroll-padding-block:60px 82px }
 #phone-header,#phone-tabs { background:var(--bg-card);color:var(--text-main);z-index:40;flex:none }
 #phone-header { display:flex;align-items:center;gap:3px;position:sticky;top:0;height:54px;padding:0 12px;border-bottom:1px solid var(--border-color) }
 #phone-header.phone-tucked {transform:translateY(-100%);pointer-events:none}
+#phone-tabs.phone-tucked {transform:translateY(calc(100% + 24px));pointer-events:none}
 @media(prefers-reduced-motion:no-preference){
-  #phone-header {transition:transform .24s cubic-bezier(.2,.7,.3,1)}
+  #phone-header,#phone-tabs {transition:transform .24s cubic-bezier(.2,.7,.3,1)}
 }
 #phone-header > button { display:grid;place-items:center;width:40px;height:42px;flex:none }
 #phone-header svg,.phone-shortcuts svg { width:20px;height:20px }
