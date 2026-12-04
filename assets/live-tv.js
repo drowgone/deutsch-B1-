@@ -366,7 +366,9 @@ const liveTV = (() => {
     },opts);
     panel.addEventListener('pointerdown',e=>{
       keyboard=false;held=desk.contains(e.target);
-      wakeTap=(channelsPanel.matches(':popover-open') && e.target.closest('.movie-stage')) || (!app && e.pointerType!=='mouse' && panel.classList.contains('movie-idle'));
+      // Snapshot before reveal() clears movie-idle. A mini player has no desk to wake.
+      wakeTap=!!e.target.closest('.movie-stage') &&
+        (channelsPanel.matches(':popover-open') || panel.matches('.movie-idle:not(.tv-mini)'));
       cancelLongPress();
       if (expanded() && menu.hidden && e.isPrimary && e.button===0 &&
           (e.pointerType==='touch' || e.pointerType==='pen') && e.target.closest('.movie-stage')) {
