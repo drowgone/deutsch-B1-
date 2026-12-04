@@ -67,3 +67,6 @@
   #phone-menu[open]{animation:drawer-in .22s ease-out}
   @keyframes drawer-in{from{transform:translateX(-100%)}}
 }
+#android-library .lesson-json { display:grid; gap:6px; margin-top:14px; font-size:12px; font-weight:650 }
+#android-library textarea { width:100%; min-width:0; padding:10px; border:1px solid #94a3b8; border-radius:12px; background:transparent; color:inherit; font:14px/1.45 monospace; resize:vertical }
+#android-library textarea:focus { outline:2px solid #f59e0b; outline-offset:1px }

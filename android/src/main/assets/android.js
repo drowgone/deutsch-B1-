@@ -64,6 +64,9 @@ document.addEventListener('DOMContentLoaded',()=>{
     <p>So‘zlar Kartalarga qo‘shiladi. To‘liq dars va TV yozuvlari kompyuter bilan bir Wi-Fi tarmog‘ida avtomatik yuboriladi.</p>
     <input type="file" accept=".json,application/json" hidden>
     <button type="button" data-file>JSON fayl tanlash</button>
+    <label class="lesson-json">Yoki JSON matnini qo‘ying
+      <textarea data-json rows="4" spellcheck="false" autocapitalize="off" placeholder="Nusxalangan JSON matnini shu yerga joylang"></textarea>
+    </label>
     <div data-preview aria-live="polite"></div>
     <button type="button" data-save hidden>Qo‘shish</button>`;
   document.body.append(panel);
@@ -95,13 +98,34 @@ document.addEventListener('DOMContentLoaded',()=>{
     save.textContent=existing.length?'Yangilash':'Qo‘shish';
     save.hidden=false;
   }
+  const editor=q('[data-json]');
+  let revision=0, validation;
+  function invalidate(){
+    clearTimeout(validation);
+    save.hidden=true;
+    q('[data-preview]').textContent='';
+    return ++revision;
+  }
+  editor.oninput=()=>{
+    invalidate();
+    validation=setTimeout(()=>validate(editor.value.trim()),240);
+  };
   file.onchange=async()=>{
     const src=file.files[0];
     if(!src)return;
-    save.hidden=true;
+    file.value='';
+    const ticket=invalidate();
+    editor.value='';
     try{
       if(src.size>8*1024*1024)throw Error('Faylni 8 MB dan kichik qismlarga ajrating.');
       const raw=await src.text();
+      if(ticket===revision)validate(raw.trim());
+    }catch(e){if(ticket===revision)q('[data-preview]').textContent=e.message;}
+  };
+  function validate(raw){
+    if(!raw)return;
+    try{
+      if(new Blob([raw]).size>8*1024*1024)throw Error('JSON matnini 8 MB dan kichik qismlarga ajrating.');
       JSON.parse(raw);
       lessons=parseScheduleLessonText(raw);
       for(const lesson of lessons){
@@ -111,8 +135,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       }
       preview();
     }catch(e){q('[data-preview]').textContent=e instanceof SyntaxError?'JSON formatini tekshiring.':e.message;}
-    file.value='';
-  };
+  }
   save.onclick=async()=>{
     const old=JSON.stringify(existing);
     preview();
@@ -127,10 +150,10 @@ document.addEventListener('DOMContentLoaded',()=>{
       merged.set(lesson.id,lesson);
     }
     const before=new Set(getAllWords().map(w=>w.id));
-    save.disabled=true;
+    editor.disabled=q('[data-file]').disabled=save.disabled=true;
     state.customLessons=[...merged.values()];
     const saved=await persistImportRecovery(state);
-    save.disabled=false;
+    editor.disabled=q('[data-file]').disabled=save.disabled=false;
     if(!saved){
       state.customLessons=previous;
       q('[data-preview]').textContent='Saqlanmadi. Telefonda bo‘sh joyni tekshiring.';
@@ -140,7 +163,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     writeState();
     profileSync.flush().then(()=>androidLinkStatus());
     if(state.activeTab==='practice')render({keepScroll:true});
-    save.hidden=true;q('[data-preview]').textContent='';
+    editor.value='';invalidate();
     panel.close();
     showToast('Dars telefonda saqlandi.','success');
   };
