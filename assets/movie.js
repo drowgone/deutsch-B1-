@@ -526,7 +526,7 @@ const moviePlayer = (() => {
     }
     function describe() {
       const label = subInfo || film?.note || '';
-      status.textContent = film?.audio === 'Nemischa audio' ? '' : (film?.audio || '');
+      status.textContent = film?.offlineNote || (film?.audio === 'Nemischa audio' ? '' : (film?.audio || ''));
       get('#movie-sub-info').textContent = label;
     }
     function langName(code) {
@@ -1123,7 +1123,14 @@ const moviePlayer = (() => {
         if (stopped) return;
         const signature = JSON.stringify(movies);
         if (signature !== snapshot) {
-          const old = list.value || lastFilm;
+          let old = list.value || lastFilm;
+          // A phone draft receives the desktop file ID after synchronization.
+          if(window.androidBase)for(const item of movies){
+            const draft=item.recordingId;
+            if(!draft || draft===item.id)continue;
+            if(old===draft){remember();old=item.id;}
+            if(bookmarks.has(draft) && !bookmarks.has(item.id))bookmarks.set(item.id,bookmarks.get(draft));
+          }
           catalog = movies; snapshot = signature;
           if(editingId && !movies.some(m=>m.id===editingId))closeEditor();
           list.value=movies.some(m=>m.id===old)?old:(movies[0]?.id || '');

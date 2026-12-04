@@ -104,7 +104,8 @@ class LibraryLink private constructor(private val context: Context) {
     @Volatile private var error = ""
     private val queueLock = Any()
     private val pending get() = profiles.listFiles().orEmpty().filter { it.extension == "json" }.sortedBy { it.name }
-    private val drafts get() = recordings.listFiles().orEmpty().filter { it.isDirectory }
+    private val movies = OfflineMovies(files) { path,method,headers -> remote(path,method,headers,null,0) }
+    private val drafts get() = recordings.listFiles().orEmpty().filter { it.isDirectory && !File(it,"sent").exists() }
     private val recording = Regex("/api/tv-recordings/([0-9a-f]{32})/(finish|[0-9]{1,8})")
 
     init {
@@ -116,6 +117,7 @@ class LibraryLink private constructor(private val context: Context) {
                 workers.execute { client.use { runCatching { relay(it) } } }
             }
         }.start()
+        movies.start()
         uploader.scheduleWithFixedDelay({ drain() }, 0, 8, TimeUnit.SECONDS)
     }
 
@@ -262,7 +264,7 @@ class LibraryLink private constructor(private val context: Context) {
                 val code = upload(path + "finish", null)
                 if (code == 404) cursor.delete()
                 check(code == 204) { "Yozuv · $code" }
-                folder.deleteRecursively()
+                File(folder,"sent").createNewFile()
             }
         } catch (e: Exception) {
             error = if (e is IllegalStateException) e.message.orEmpty() else "Ulanish kutilmoqda"
@@ -321,6 +323,14 @@ class LibraryLink private constructor(private val context: Context) {
                 out.write(response)
                 return
             }
+            // HEAD /api/movies is the authenticated peer heartbeat and must never be cached.
+            if(method=="GET" && path=="/api/movies"){
+                val body=movies.list()
+                respond(200,"Content-Type: application/json\r\nContent-Length: ${body.size}\r\n")
+                out.write(body)
+                return
+            }
+            if(method!="POST" && movies.serve(path,method=="HEAD",headers["range"],out,::respond))return
             val clip = recording.matchEntire(path)
             if (method == "POST" && clip != null) {
                 val (id, part) = clip.destructured

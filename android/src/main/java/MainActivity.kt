@@ -168,7 +168,7 @@ class MainActivity : Activity() {
                     "immersive" -> {
                         immersive = data.optBoolean("active")
                         if (immersive) {
-                            window.decorView.systemUiVisibility = 5894
+                            hidePlayerBars()
                             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                         } else {
                             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -191,7 +191,7 @@ class MainActivity : Activity() {
                 fullscreen = view
                 layout.visibility = View.GONE
                 addContentView(view, android.view.ViewGroup.LayoutParams(-1, -1))
-                window.decorView.systemUiVisibility = 5894
+                hidePlayerBars()
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             }
 
@@ -251,7 +251,23 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun hidePlayerBars() {
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.insetsController?.apply {
+                systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(android.view.WindowInsets.Type.systemBars())
+            }
+        } else window.decorView.systemUiVisibility = 5894
+    }
+
     private fun theme() {
+        if (immersive || fullscreen != null) {
+            hidePlayerBars()
+            return
+        }
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        if (Build.VERSION.SDK_INT >= 30) window.insetsController?.show(android.view.WindowInsets.Type.systemBars())
         val surface = if (dark) Color.parseColor("#111827") else Color.WHITE
         window.navigationBarColor = surface
         if (fullscreen == null && !immersive) window.decorView.systemUiVisibility = if (dark) 0 else
@@ -283,13 +299,13 @@ class MainActivity : Activity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (immersive) window.decorView.systemUiVisibility = 5894
+        if (immersive || fullscreen != null) hidePlayerBars()
         web.evaluateJavascript("window.androidNight=${systemDark()};window.applyTheme?.()", null)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus && immersive) window.decorView.systemUiVisibility = 5894
+        if (hasFocus && (immersive || fullscreen != null)) hidePlayerBars()
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

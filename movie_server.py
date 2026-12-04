@@ -299,6 +299,9 @@ def watch():
                 if key not in catalog:
                     catalog[key] = {"id": key, "name": movie_title(path, key), "status": "pending"}
                 entry = catalog[key]
+                recording = re.search(r"^TV - .* - ([0-9a-f]{32})$", path.stem)
+                if recording:
+                    entry["recordingId"] = recording[1]
                 external[key] = {t["id"]: path for t,path in sidecars}
                 entry["files"] = [t for t,_ in sidecars]
                 start = key in previous and entry["status"] == "pending"
