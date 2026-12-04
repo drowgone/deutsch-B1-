@@ -205,7 +205,8 @@ def desktop(req):
                 download = None
                 expires, candidate = 0, None
             elif action == "approve":
-                if devices or now >= expires or not candidate or data["id"] != candidate["id"]:
+                if (devices or now >= expires or not candidate or data["id"] != candidate["id"]
+                        or not candidate.get("scanned")):
                     return req.send_error(409)
                 download = None
                 save_devices({candidate["id"]: candidate["name"]})
@@ -254,6 +255,21 @@ def authorized(token):
     return hmac.compare_digest(hashlib.sha256(token.encode()).hexdigest(), identity)
 
 
+def accept_pair_scan(token, proof):
+    """Accept the desktop-only QR challenge for this live candidate."""
+    if not re.fullmatch("[0-9a-f]{64}", token) or not re.fullmatch("[0-9a-f]{32}", proof):
+        return False
+    identity = hashlib.sha256(token.encode()).hexdigest()
+    with lock:
+        chosen = candidate
+        if devices or time.monotonic() >= expires or not chosen or chosen["id"] != identity:
+            return False
+        if not hmac.compare_digest(chosen["qr"], proof):
+            return False
+        chosen["scanned"] = True
+        return True
+
+
 def discovery_reply(data, address):
     global candidate
     probe = re.fullmatch(rb"B1-find ([0-9a-f]{32}) ([0-9a-f]{64})", data)
@@ -278,7 +294,10 @@ def discovery_reply(data, address):
         # Both screens independently bind the comparison to the TLS key and phone secret.
         code = hashlib.sha256(fingerprint.encode() + digest).hexdigest()[:16].upper()
         name = re.sub(r"[^a-zA-Z0-9 ._-]", "", label[:50].decode(errors="ignore")) or "Android"
-        candidate = dict(id=identity, code=code, name=name, address=address)
+        previous = candidate
+        candidate = dict(id=identity, code=code, name=name, address=address,
+                         qr=previous["qr"] if previous else secrets.token_hex(16),
+                         scanned=previous["scanned"] if previous else False)
         return (PAIR / "cert").read_bytes()
 
 
@@ -312,6 +331,14 @@ def listen(handler, desktop_port):
 
         def serve(self, body):
             path = urlsplit(self.path).path
+            if path == "/api/pair/scan":
+                if (self.command != "HEAD" or self.path != path or not accept_pair_scan(
+                        self.headers.get("X-Deutsch-Link", ""), self.headers.get("X-Deutsch-QR", ""))):
+                    return self.send_error(403)
+                self.send_response(204)
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return
             if (not authorized(self.headers.get("X-Deutsch-Link", ""))
                     or not ALLOWED.fullmatch(path) or ".." in path):
                 return self.send_error(403)

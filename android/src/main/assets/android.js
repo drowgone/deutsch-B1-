@@ -262,21 +262,16 @@ window.firstPhoneProfile = async hasCache => {
   const welcome=document.createElement('dialog');
   welcome.id='phone-welcome';
   welcome.setAttribute('aria-labelledby','phone-welcome-title');
-  welcome.innerHTML=`<strong>Deutsch B1</strong><h1 id="phone-welcome-title">Birinchi ulanish</h1>
-    <details open><summary>Qanday ulanaman?</summary><ol>
-    <li>Telefon va kompyuterni bitta Wi-Fi tarmog‘iga ulang.</li>
-    <li>Kompyuterda platformani ochib, Wi-Fi → Telefon ulash tugmasini bosing.</li>
-    <li>Quyidagi tugmani bosing. Kompyuter topilgach, QR kodni skanerlang yoki ikki ekrandagi kodlarni solishtiring.</li>
-    <li>Kompyuterda ulanishni tasdiqlang. Kodni qo‘lda solishtirgan bo‘lsangiz, telefonda ham tasdiqlang.</li></ol></details>
-    <button type="button" data-link>Platformaga ulash</button>
-    <div data-progress hidden><progress aria-label="Yuklangan darslar"></progress>
-    <p data-count></p><p data-movies></p></div><p role="status"></p>
-    <button type="button" data-open hidden>Kutubxonani ochish</button>`;
+  welcome.innerHTML=`<strong>Deutsch B1</strong><h1 id="phone-welcome-title">Platformaga ulash</h1>
+    <button type="button" data-link>QR kod orqali ulash</button>
+    <div data-progress hidden><progress aria-label="Yuklangan darslar"></progress><p data-count></p></div>
+    <p role="status"></p>`;
   document.body.append(welcome);
   const q=s=>welcome.querySelector(s), status=q('[role=status]');
   welcome.oncancel=e=>e.preventDefault();
   q('[data-link]').onclick=openWifi;
   welcome.showModal();
+  if(!paired())openWifi();
   const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   async function fetchPart(query){
     const response=await fetch(androidBase+'/api/study-profile?'+query,{
@@ -300,18 +295,18 @@ window.firstPhoneProfile = async hasCache => {
     q('progress').max=Math.max(1,unique.size);
     q('progress').value=unique.size?lessons:1;
     q('[data-count]').textContent=`Darslar · ${lessons} / ${unique.size}　So‘zlar · ${words} / ${totalWords}`;
-    q('[data-movies]').textContent=saved.movies>=0?`Movie ro‘yxati tayyor · ${saved.movies} ta video`:'Movie ro‘yxati kutilmoqda…';
   }
   while(true){
-    if(document.hidden || !paired()){await delay(900);continue}
-    q('[data-link]').hidden=true;
-    q('details').open=false;
+    if(document.hidden){await delay(900);continue}
+    const linked=paired();
+    q('[data-link]').hidden=linked;
+    if(!linked){await delay(900);continue}
     try{
       status.textContent='Platforma bilan sinxronlanmoqda…';
       if(!saved.manifest){
         const manifest=await fetchPart('phone-import');
         if(!Array.isArray(manifest.entries))throw Error('server');
-        saved={manifest,items:saved.items||{},movies:saved.movies??-1};
+        saved={manifest,items:saved.items||{}};
         await checkpoint();
       }
       q('[data-progress]').hidden=false;
@@ -322,30 +317,17 @@ window.firstPhoneProfile = async hasCache => {
         await checkpoint();
       }
       paint();
-      if(saved.movies<0){
-        const link=JSON.parse(prompt('deutsch-android','{"action":"library"}'));
-        if(link.catalogCount<0 || !Number.isInteger(link.catalogCount)){
-          status.textContent='Darslar saqlandi. Movie ro‘yxati uchun platforma bilan aloqa kutilmoqda.';
-          await delay(1200);continue;
-        }
-        saved.movies=link.catalogCount;
-      }
-      await checkpoint();
-      paint();
       const {entries,profile}=saved.manifest;
       const group=kind=>entries.filter(e=>e.kind===kind).map(e=>saved.items[e.key]);
       const base=group('base');
       (profile.state??={}).customLessons=group('custom');
       localStorage.setItem(cacheKey,JSON.stringify(base));
       BUILTIN_LESSONS.push(...base);
-      status.textContent='Sinxronlash yakunlandi.';
-      q('[data-open]').hidden=false;
-      await new Promise(resolve=>q('[data-open]').onclick=resolve);
       welcome.close();welcome.remove();
       return profile;
     }catch(error){
       status.textContent=error.message==='storage'?'Telefonda saqlash uchun bo‘sh joyni tekshiring.':
-        error.message==='server'?'Kompyuterdagi platformani yangilang.':
+        error.message==='server'?'Kompyuterdagi Deutsch B1 serverini yangilang va qayta ishga tushiring. Darslar avtomatik yuklanadi.':
         'Platforma javobi kutilmoqda. Aloqa tiklanganda yuklash davom etadi.';
       await delay(2000);
     }

@@ -81,6 +81,7 @@ class LibraryLink private constructor(private val context: Context) {
 
     @Volatile private var paired = runCatching { loadPeer() }.getOrNull()
     private var candidate: Peer? = null
+    private var scannedCandidate: Peer? = null
     private var expires = 0L
     private fun hex(value: ByteArray) = value.joinToString("") { "%02x".format(it) }
     private fun digest(data: ByteArray) = hex(MessageDigest.getInstance("SHA-256").digest(data))
@@ -88,6 +89,8 @@ class LibraryLink private constructor(private val context: Context) {
     @Synchronized private fun pair(data: JSONObject): JSONObject {
         check(wifi())
         if (data.getString("action") == "search") {
+            candidate = null
+            scannedCandidate = null
             val target = data.optString("ip").trim()
             val address = if (target.isEmpty()) InetAddress.getByName("255.255.255.255") else {
                 require(target.matches(Regex("[0-9.]{7,15}")))
@@ -117,15 +120,27 @@ class LibraryLink private constructor(private val context: Context) {
             }
             throw IOException()
         }
-        require(data.getString("action") == "confirm")
         val peer = checkNotNull(candidate)
-        check(SystemClock.elapsedRealtime() < expires && peer.config.getString("code") == data.getString("code"))
+        check(SystemClock.elapsedRealtime() < expires)
+        if (data.getString("action") == "scan") {
+            val match = Regex("B1Q:([0-9a-f]{64}):([0-9A-F]{16}):([0-9a-f]{32})")
+                .matchEntire(data.getString("qr")) ?: throw IOException("Invalid pairing QR")
+            val (id, code, proof) = match.destructured
+            check(id == digest(peer.config.getString("token").toByteArray()) && code == peer.config.getString("code"))
+            val scan = remote("/api/pair/scan", "HEAD", emptyMap(), null, 0, peer, qrProof = proof)
+            try { check(scan.responseCode == 204) } finally { scan.disconnect() }
+            scannedCandidate = peer
+            return JSONObject().put("scanned", true)
+        }
+        require(data.getString("action") == "confirm")
+        check(scannedCandidate === peer)
         val conn = remote("/api/movies", "HEAD", emptyMap(), null, 0, peer)
         try { check(conn.responseCode == 200) } finally { conn.disconnect() }
         savePeer(peer)
         host = peer.config.getString("host")
         paired = peer
         candidate = null
+        scannedCandidate = null
         uploader.execute { drain() }
         return JSONObject().put("paired",true)
     }
@@ -192,7 +207,7 @@ class LibraryLink private constructor(private val context: Context) {
     }
 
     private fun remote(path: String, method: String, headers: Map<String,String>,
-                       input: InputStream?, size: Long, enrolling: Peer? = null): HttpsURLConnection {
+                       input: InputStream?, size: Long, enrolling: Peer? = null, qrProof: String? = null): HttpsURLConnection {
         check(wifi())
         val peer = enrolling ?: paired ?: loadPeer().also { paired = it }
         val config = peer.config
@@ -207,6 +222,7 @@ class LibraryLink private constructor(private val context: Context) {
         conn.requestMethod = method
         conn.setRequestProperty("X-Deutsch-Link", config.getString("token"))
         conn.setRequestProperty("X-Deutsch-Profile", "1")
+        qrProof?.let { conn.setRequestProperty("X-Deutsch-QR", it) }
         for (name in listOf("range", "content-type", "x-tv-metadata"))
             headers[name]?.let { conn.setRequestProperty(name, it) }
         try {
@@ -335,7 +351,12 @@ class LibraryLink private constructor(private val context: Context) {
         }
         val origin = "http://127.0.0.1:8743"
         if (headers["host"] != "127.0.0.1:${server.localPort}") return
-        if ((method == "POST" || headers["origin"] != null) && headers["origin"] != origin) return
+        val fetchSite = headers["sec-fetch-site"]
+        val requestOrigin = headers["origin"]
+        // WebView and its loopback relay use different ports: same-site, not same-origin.
+        // An exact WebView Origin is still required for same-site requests and preflights.
+        if (fetchSite == "cross-site" || (fetchSite == "same-site" && requestOrigin != origin)) return
+        if ((method == "POST" || method == "OPTIONS" || requestOrigin != null) && requestOrigin != origin) return
         var sent = false
         fun respond(code: Int, extra: String = "") {
             sent = true
