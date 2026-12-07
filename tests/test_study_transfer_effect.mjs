@@ -8,8 +8,10 @@ function setup({mobile=false,reduced=false,busy=false,hidden=false,tucked=false,
   const timers=new Map(), recorded=[], requests=[], answers=[], notices=[];
   let id=0;
   const frames=new Map(), attrs=new Map(), cache=new Map();
-  let draws=0;
-  const context={setTransform(){},clearRect(){},beginPath(){},moveTo(){},quadraticCurveTo(){},closePath(){},stroke(){draws++;}};
+  const zoom=[];
+  let cardQueries=0;
+  const page={getAttribute:()=>busy?'true':'false',getBoundingClientRect:()=>({top:-180,height:1600}),
+    animate(frames,options){const entry={frames,options,cancelled:false};zoom.push(entry);return {cancel(){entry.cancelled=true;}};}};
   const bottom={classList:{contains:k=>tucked&&k==='phone-tucked'},dataset:{}};
   const phoneButton={getClientRects:()=>barVisible?[{}]:[],
     getBoundingClientRect:()=>({top:785,left:1070,width:85,height:50})};
@@ -18,11 +20,11 @@ function setup({mobile=false,reduced=false,busy=false,hidden=false,tucked=false,
   const cards=[60,500,950].map(left=>({isConnected:true,style:sty(),
     getBoundingClientRect:()=>({left,top:330,right:left+180,bottom:450,width:180,height:120})
   }));
-  const create=(tag)=>({tag,children:[],dataset:{},attributes:{},style:sty(),getContext:()=>context,
+  const create=(tag)=>({tag,children:[],dataset:{},attributes:{},style:sty(),
     append(...nodes){this.children.push(...nodes);},setAttribute(key,value){this.attributes[key]=value;},remove(){this.removed=true;}});
-  const doc={hidden,documentElement:{classList:{contains:()=>false}},querySelectorAll:()=>cards,
+  const doc={hidden,documentElement:{classList:{contains:()=>false}},querySelectorAll:()=>{cardQueries++;return cards;},
     querySelector:sel=>sel==='#phone-tabs [data-link-indicator]'?phoneButton:null,addEventListener(k,f){attrs.set(k,f);},body:{append(el){recorded.push(el);}},
-    getElementById:(id)=>id==='app-root'?{getAttribute:()=>busy?'true':'false'}:
+    getElementById:(id)=>id==='app-root'?page:
       id==='phone-tabs'?bottom:{getBoundingClientRect:()=>({top:10,left:1000,width:36,height:36})},
     createElement:create,createElementNS:create};
   const window={androidBase:mobile?'http://127.0.0.1:12345':undefined,devicePixelRatio:3};
@@ -44,7 +46,7 @@ function setup({mobile=false,reduced=false,busy=false,hidden=false,tucked=false,
   function frame(ms){const [key,f]=frames.entries().next().value;frames.delete(key);f(ms);}
   return {recorded,requests,answers,run,timers,cards,notices,frame,feedback:window.studyTransferFeedback,
     setHidden(value){doc.hidden=value;attrs.get('visibilitychange')?.();},
-    ready(){busy=false;},showBar(){barVisible=true;},get draws(){return draws;},bottom};
+    ready(){busy=false;},showBar(){barVisible=true;},get cardQueries(){return cardQueries;},bottom,zoom};
 }
 
 test('desktop renders organic glass for receiving and ignores sending',async()=>{
@@ -125,22 +127,24 @@ test('Android animates downloaded content from Wi-Fi; receipt is announced once'
   assert.equal(f.recorded[0].style['--transfer-x'],'1112.5px');
   assert.equal(f.recorded[0].style['--transfer-y'],'810px');
   assert.equal(f.bottom.dataset.ecoWave,'');
-  assert.deepEqual(f.recorded[0].children.map(x=>x.tag),['canvas','http://www.w3.org/2000/svg']);
-  assert.equal(f.recorded[0].children[0].width,1500);
-  let bent=false;
-  for(let t=0;t<=550;t+=16) {
-    f.frame(t);
-    const count=f.cards.filter(card=>card.style.filter).length;
-    assert.ok(count<=1);
-    bent ||= count===1;
-  }
-  assert.ok(f.draws>0);
-  assert.ok(bent);
-  for(const t of [620,680,740,800]) f.frame(t);
+  const [glass,svg]=f.recorded[0].children;
+  assert.match(glass.className,/study-transfer-phone-glass/);
+  assert.equal(svg.tag,'http://www.w3.org/2000/svg');
+  assert.equal(svg.children[0].children.length,2);
+  const band=svg.children[0].children[0].children[0];
+  f.frame(0);f.frame(250);
+  const before=band.attributes.d;
+  f.frame(350);
+  assert.ok(before && before!==band.attributes.d);
+  assert.equal(f.cardQueries,0);
   assert.ok(f.cards.every(card=>!card.style.filter));
+  assert.equal(f.zoom.length,1);
+  assert.equal(f.zoom[0].frames.map(frame=>frame.scale).join(','),'1,1.012,1');
+  assert.equal(f.zoom[0].options.duration,1810);
   assert.deepEqual(f.notices,[]);
-  await f.run(1740);
+  await f.run(1880);
   await readyWave;
+  assert.equal(f.zoom[0].cancelled,true);
   assert.equal(f.bottom.dataset.ecoWave,undefined);
   assert.deepEqual(f.notices,[{message:'Dars, video qo‘shildi.',type:'success',removed:true}]);
   assert.equal(f.requests.length,0);
@@ -149,4 +153,13 @@ test('Android does not treat theme/progress changes or deletes as downloads',()=
   const f=setup({mobile:true});
   assert.equal(f.feedback.profileKinds({state:{customLessons:[{id:1}]}},
     {state:{customLessons:[],themeMode:'dark',studyStats:{time:5}}}).length,0);
+});
+
+test('Android reduced motion does not zoom the page or touch cards',async()=>{
+  const f=setup({mobile:true,reduced:true});
+  f.feedback.receive(['lesson']);
+  assert.deepEqual(f.recorded[0].children.map(x=>x.className),['study-transfer-glint']);
+  assert.equal(f.zoom.length,0);
+  assert.equal(f.cardQueries,0);
+  await f.run(340);
 });

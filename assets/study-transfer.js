@@ -56,8 +56,11 @@
   function liquidRadius(angle,t,radius,phase) {
     const distance = .008 + WAVE_END*(1-(1-t)**CURVE);
     const distortion = smooth(t/.15) * (.87+.13*Math.sin(t*Math.PI));
-    const drift = .045*Math.sin(angle*2 - t*6 + phase) +
-      .033*Math.sin(angle*3 + t*5 + phase*.7) + .018*Math.sin(angle*5 - t*9 + phase);
+    const drift = phone
+      ? .15*Math.sin(angle*2 - t*5.2 + phase) +
+        .108*Math.sin(angle*3 + t*5.8 + phase*.74) + .046*Math.sin(angle*5 - t*8 + phase)
+      : .045*Math.sin(angle*2 - t*6 + phase) +
+        .033*Math.sin(angle*3 + t*5 + phase*.7) + .018*Math.sin(angle*5 - t*9 + phase);
     return radius*distance*(1 + distortion*drift);
   }
 
@@ -96,10 +99,10 @@
     defs.append(clip,sheen);
     svg.append(defs);
     const glass=document.createElement('div');
-    glass.className='study-transfer-glass';
+    glass.className=phone ? 'study-transfer-glass study-transfer-phone-glass' : 'study-transfer-glass';
     glass.style.setProperty('clip-path','url(#'+id+'-clip)');
     layer.append(glass,svg);
-    const fronts = [0,155,WAVE_TAIL].map((delay,i) => {
+    const fronts = (phone ? [0,165,310] : [0,155,WAVE_TAIL]).map((delay,i) => {
       const group=svgNode('g',{opacity:'0'});
       const shade=svgNode('path',{class:'study-transfer-water-shadow','stroke-width':i===0 ? 3.6 : 1.8});
       const light=svgNode('path',{stroke:'url(#'+id+'-light)','stroke-width':i===0 ? 1.65 : 1.1});
@@ -107,44 +110,50 @@
       svg.append(group);
       return {delay,phase:i*1.23,group,shade,light};
     });
-    const elastic = elasticCards(defs,id,x,y,radius);
+    // The app is overlay-only: never look up, restyle or deform a card there.
+    const elastic = phone ? null : elasticCards(defs,id,x,y,radius);
+    const waveTime=phone ? 1420 : WAVE_TIME;
     let frame = 0, start, last = -Infinity;
     function tick(now) {
       start ??= now;
       const elapsed = now-start;
-      if (elapsed > WAVE_TIME+WAVE_LEAD+WAVE_TAIL+32) return;
+      if (elapsed > waveTime+WAVE_LEAD+WAVE_TAIL+32) return;
       if (now-last>=13) {
         last=now;
-        elastic.track((elapsed-WAVE_LEAD)/WAVE_TIME);
+        elastic?.track((elapsed-WAVE_LEAD)/waveTime);
         for (const [i,{delay,phase,group,shade,light}] of fronts.entries()) {
-          const t=(elapsed-WAVE_LEAD-delay)/WAVE_TIME;
+          const t=(elapsed-WAVE_LEAD-delay)/waveTime;
           const alpha=t>0&&t<1 ? smooth(t/.105)*(1-smooth((t-.72)/.28)) * [1,.68,.44][i] : 0;
           group.setAttribute('opacity',alpha.toFixed(3));
           if (i===0) glass.style.opacity=(alpha*.86).toFixed(3);
           if (!alpha) continue;
           const samples=waveSamples(radius,t,phase);
-          light.setAttribute('d',contour(x,y,samples,.13));
-          shade.setAttribute('d',contour(x,y,samples,-.22));
+          // Each sheet also drifts toward the screen centre as it spreads.
+          const pull=phone ? .27*smooth(t) : 0;
+          const ox=x+(innerWidth*.46-x)*pull+radius*pull*.15*Math.sin(t*6+phase);
+          const oy=y+(innerHeight*.39-y)*pull;
+          light.setAttribute('d',contour(ox,oy,samples,.13));
+          shade.setAttribute('d',contour(ox,oy,samples,-.22));
           if (i===0) {
-            footprint.setAttribute('d',contour(x,y,samples,1.14)+contour(x,y,samples,-1.14));
+            const rim=phone ? .82 : 1.14;
+            footprint.setAttribute('d',contour(ox,oy,samples,rim)+contour(ox,oy,samples,-rim));
           }
         }
       }
       frame=requestAnimationFrame(tick);
     }
     frame=requestAnimationFrame(tick);
-    return () => {cancelAnimationFrame(frame);elastic.stop();};
+    return () => {cancelAnimationFrame(frame);elastic?.stop();};
   }
 
-  function elasticCards(defs,uid,x,y,radiusForCards,limited=false) {
+  function elasticCards(defs,uid,x,y,radiusForCards) {
     const visible = [];
     const nodes = new Set(document.querySelectorAll?.(cards) || []);
     for (const card of nodes) {
       const rect = card.getBoundingClientRect();
       if (rect.width < 85 || rect.height < 45 || rect.right < 0 || rect.bottom < 0 ||
           rect.left > innerWidth || rect.top > innerHeight || !card.style ||
-          rect.height > innerHeight*(limited ? .68 : 1.55) ||
-          rect.width*rect.height > innerWidth*innerHeight*(limited ? .55 : 1.2)) continue;
+          rect.height > innerHeight*1.55 || rect.width*rect.height > innerWidth*innerHeight*1.2) continue;
       // A child already bends with its visible ancestor; do not double the distortion.
       let nested = false;
       for (let parent=card.parentElement;parent;parent=parent.parentElement) {
@@ -185,129 +194,45 @@
       }
       e.engaged=false;
     }
-    function deform(e,crest,t) {
-      if(!e.engaged) {
-        const base=e.baseFilter;
-        e.previous=e.card.style.getPropertyValue('filter');
-        e.priority=e.card.style.getPropertyPriority('filter');
-        e.card.style.setProperty('filter',(base && base!=='none' ? base+' ' : '')+'url(#'+e.id+')');
-        e.applied=e.card.style.getPropertyValue('filter');
-        e.engaged=true;
-      }
-      e.offset.setAttribute('dx',(e.ux*crest).toFixed(1));
-      e.offset.setAttribute('dy',(e.uy*crest).toFixed(1));
-      e.bend.setAttribute('scale',((limited?14:17)*smooth(t/.12)*(1-smooth((t-.86)/.14))).toFixed(2));
-    }
     return {
       track(t) {
-        let best,bestCrest,bestScore=Infinity;
         for(const e of visible) {
           if(!e.card.isConnected)continue;
           const crest=liquidRadius(e.angle,clamp(t),radiusForCards,0)-e.distance;
-          if(t<=0 || t>=1 || Math.abs(crest)>e.reach+e.half+8) {release(e);continue;}
-          if(!limited) {deform(e,crest,t);continue;}
-          // Keep one stable optical surface instead of refiltering a stack of cards.
-          const score=Math.abs(crest)/(e.reach+e.half)-(e.engaged ? .34 : 0);
-          if(score<bestScore){best=e;bestCrest=crest;bestScore=score;}
-        }
-        if(limited) {
-          for(const e of visible) if(e!==best) release(e);
-          if(best)deform(best,bestCrest,t);
+          if(t<=0 || t>=1 || Math.abs(crest)>e.reach+e.half+8) { release(e); continue; }
+          if(!e.engaged) {
+            const base=e.baseFilter;
+            e.previous=e.card.style.getPropertyValue('filter');
+            e.priority=e.card.style.getPropertyPriority('filter');
+            e.card.style.setProperty('filter',(base && base!=='none' ? base+' ' : '')+'url(#'+e.id+')');
+            e.applied=e.card.style.getPropertyValue('filter');
+            e.engaged=true;
+          }
+          e.offset.setAttribute('dx',(e.ux*crest).toFixed(1));
+          e.offset.setAttribute('dy',(e.uy*crest).toFixed(1));
+          e.bend.setAttribute('scale',(17*smooth(t/.12)*(1-smooth((t-.86)/.14))).toFixed(2));
         }
       },
       stop(){for(const e of visible)release(e);}
     };
   }
 
-  // Draw the transparent surface cheaply; bend only the card meeting the front.
-  const PHONE_LIFE = 1740;
-  const PHONE_TIME = 1440;
-  function mobileLiquid(layer,x,y,radius) {
-    const w=innerWidth,h=innerHeight,pixels=Math.min(1.25,window.devicePixelRatio || 1);
-    const canvas=document.createElement('canvas');
-    canvas.className='study-transfer-lite';
-    canvas.width=Math.round(w*pixels);canvas.height=Math.round(h*pixels);
-    const ctx=canvas.getContext?.('2d');
-    if (!ctx) return () => {};
-    ctx.setTransform(pixels,0,0,pixels,0,0);
-    const svg=svgNode('svg',{class:'study-transfer-mobile-defs',width:0,height:0});
-    const defs=svgNode('defs');svg.append(defs);
-    const elastic=elasticCards(defs,'eco-liquid-phone-'+(++surfaceId),x,y,radius,true);
-    layer.append(canvas,svg);
-    const dark=document.documentElement.classList.contains('dark');
-    const cardMask = typeof Path2D === 'function' ? new Path2D() : null;
-    if (cardMask) {
-      for(const card of document.querySelectorAll(cards)) {
-        const b=card.getBoundingClientRect();
-        if(b.width<85||b.height<45||b.right<0||b.left>w||b.bottom<0||b.top>h||
-          b.height>h*1.5)continue;
-        if(cardMask.roundRect)cardMask.roundRect(b.left,b.top,b.width,b.height,12);
-        else cardMask.rect(b.left,b.top,b.width,b.height);
-      }
-    }
-    const ax=new Float32Array(POINTS), ay=new Float32Array(POINTS);
-    let frame=0,start,last=-Infinity,previous,missed=0,optics=true;
-    function path(t,phase) {
-      for(let i=0;i<POINTS;i++) {
-        const r=liquidRadius(angles[i],t,radius,phase);
-        ax[i]=x+cos[i]*r;ay[i]=y+sin[i]*r;
-      }
-      ctx.beginPath();
-      ctx.moveTo((ax[POINTS-1]+ax[0])*.5,(ay[POINTS-1]+ay[0])*.5);
-      for(let i=0;i<POINTS;i++) {
-        const j=(i+1)%POINTS;
-        ctx.quadraticCurveTo(ax[i],ay[i],(ax[i]+ax[j])*.5,(ay[i]+ay[j])*.5);
-      }
-      ctx.closePath();
-    }
-    function tick(now) {
-      start??=now;
-      if(previous!=null && now-start>100) {
-        missed=now-previous>=38 ? missed+1 : Math.max(0,missed-.4);
-        if(optics && missed>=3){optics=false;elastic.stop();}
-      }
-      previous=now;
-      if(now-last>=13) {
-        last=now;
-        const elapsed=now-start;
-        ctx.clearRect(0,0,w,h);
-        const t=elapsed/PHONE_TIME;
-        if(optics)elastic.track(t);
-        const echo=(elapsed-290)/PHONE_TIME;
-        if(echo>0 && echo<1) {
-          path(echo,1.53);
-          ctx.globalAlpha=.16*smooth(echo/.13)*(1-smooth((echo-.59)/.41));
-          ctx.lineWidth=.95;ctx.strokeStyle=dark?'#eee':'#6d6d6d';ctx.stroke();
-        }
-        const behind=(elapsed-135)/PHONE_TIME;
-        if(behind>0 && behind<1) {
-          path(behind,.88);
-          ctx.globalAlpha=.38*smooth(behind/.12)*(1-smooth((behind-.66)/.34));
-          ctx.lineWidth=1.05;ctx.strokeStyle=dark?'#fff':'#636363';ctx.stroke();
-        }
-        if(t>0&&t<1) {
-          const opacity=smooth(t/.095)*(1-smooth((t-.72)/.28));
-          path(t,0);
-          ctx.globalAlpha=.12*opacity;ctx.lineWidth=12;ctx.strokeStyle=dark?'#fff':'#8b8b8b';ctx.stroke();
-          ctx.globalAlpha=.23*opacity;ctx.lineWidth=4;ctx.strokeStyle=dark?'#070707':'#3e3e3e';ctx.stroke();
-          ctx.globalAlpha=.76*opacity;ctx.lineWidth=1.3;ctx.strokeStyle='#fff';ctx.stroke();
-          if(cardMask) {
-            ctx.save();
-            ctx.clip(cardMask);
-            ctx.globalAlpha=.15*opacity;ctx.lineWidth=15;ctx.strokeStyle='#fff';ctx.stroke();
-            ctx.globalAlpha=.24*opacity;ctx.lineWidth=3;ctx.strokeStyle=dark?'#fff':'#777';ctx.stroke();
-            ctx.restore();
-          }
-        }
-      }
-      if(now-start<PHONE_LIFE)frame=requestAnimationFrame(tick);
-    }
-    frame=requestAnimationFrame(tick);
-    return () => {cancelAnimationFrame(frame);elastic.stop();};
-  }
-
   function phoneOrigin() {
     return document.querySelector('#phone-tabs [data-link-indicator]');
+  }
+
+  function phonePageBreath() {
+    const page=document.getElementById('app-root');
+    if (!page?.animate) return () => {};
+    const {top,height}=page.getBoundingClientRect();
+    // Scale around the visible area, even in a long scrolling lesson.
+    const transformOrigin='50% '+Math.round(Math.max(0,Math.min(height,innerHeight*.47-top)))+'px';
+    const motion=page.animate([
+      {scale:'1',transformOrigin,easing:'cubic-bezier(.32,.06,.24,1)'},
+      {scale:'1.012',transformOrigin,offset:.42,easing:'cubic-bezier(.22,.65,.35,1)'},
+      {scale:'1',transformOrigin}
+    ],{duration:1810});
+    return () => motion.cancel();
   }
 
   function paint() {
@@ -319,7 +244,7 @@
     const anchorX = width ? Math.max(6,Math.min(innerWidth-6,left+width/2)) : innerWidth * .83;
     const anchorY = height ? Math.max(6,Math.min(innerHeight-6,top+height/2)) : 48;
     const radius = Math.hypot(Math.max(anchorX,innerWidth-anchorX),
-      Math.max(anchorY,innerHeight-anchorY)) * 1.22;
+      Math.max(anchorY,innerHeight-anchorY)) * (phone ? 1.29 : 1.22);
     const reduce = reducedMotion.matches;
     const layer = document.createElement('div');
     layer.className = 'study-transfer-effect';
@@ -335,15 +260,17 @@
       const node = document.createElement('i');
       node.className = 'study-transfer-glint';
       layer.append(node);
-    } else endLiquid = phone ? mobileLiquid(layer,anchorX,anchorY,radius) : liquidSurface(layer,anchorX,anchorY,radius);
+    } else endLiquid = liquidSurface(layer,anchorX,anchorY,radius);
     document.body.append(layer);
     try { layer.showPopover?.(); } catch { layer.removeAttribute('popover'); }
+    const endPage = phone && !reduce ? phonePageBreath() : () => {};
     return new Promise(resolve => setTimeout(() => {
       endLiquid();
+      endPage();
       layer.remove();
       if (bar) delete bar.dataset.ecoWave;
       resolve();
-    },reduce ? 340 : phone ? PHONE_LIFE : WAVE_LIFE));
+    },reduce ? 340 : phone ? 1880 : WAVE_LIFE));
   }
 
   async function play() {

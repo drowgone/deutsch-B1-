@@ -18,8 +18,12 @@
 .dark .study-transfer-glass {background:rgb(255 255 255 / .09);}
 /* Keep the fixed source visible while an incoming ripple leaves the navigation bar. */
 #phone-tabs.phone-tucked[data-eco-wave] {transform:none!important;opacity:1!important;transition:none!important;}
-.study-transfer-mobile-defs {position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;}
-.study-transfer-lite {position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none;}
+/* The app keeps one narrow optical surface, not a filter for every card. */
+.study-transfer-phone-glass {
+  background:rgb(255 255 255 / .077);
+  -webkit-backdrop-filter:blur(.9px) brightness(1.09);
+  backdrop-filter:blur(.9px) brightness(1.09);
+}
 .study-transfer-glint {
   display:block;position:absolute;left:var(--transfer-x);top:var(--transfer-y);
   width:68px;height:68px;translate:-50% -50%;border-radius:50%;opacity:0;
