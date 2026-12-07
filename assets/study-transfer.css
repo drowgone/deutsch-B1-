@@ -17,22 +17,26 @@
   display:block;position:absolute;left:var(--transfer-x);top:var(--transfer-y);
   pointer-events:none;opacity:0;translate:-50% -50%;
 }
-.study-transfer-ring,.study-transfer-water {
-  width:210vmax;height:210vmax;border-radius:50%;
+/* A moving translucent glass band, not a tinted screen-sized rectangle. */
+.study-transfer-glass-wave,.study-transfer-wake {
+  width:var(--transfer-diameter);height:var(--transfer-diameter);border-radius:50%;
+  animation:study-transfer-expand var(--transfer-wave-time) linear var(--transfer-lead) both;
 }
-.study-transfer-ring {
-  border:2px solid rgb(var(--transfer-water) / .46);
-  box-shadow:0 -2px 3px rgb(var(--transfer-crest) / .44),
-    inset 0 0 8px rgb(var(--transfer-water) / .22);
-  animation:study-transfer-ripple 1.12s cubic-bezier(.18,.58,.34,1) .16s both;
+.study-transfer-glass-wave {
+  background:radial-gradient(circle closest-side,
+    transparent 72%,rgb(var(--transfer-water) / .10) 80%,transparent 85%,
+    rgb(var(--transfer-crest) / .30) 89%,rgb(var(--transfer-crest) / .60) 90%,
+    rgb(var(--transfer-water) / .22) 91.5%,transparent 99%);
+  mask-image:radial-gradient(circle closest-side,transparent 75%,#000 84%,#000 92%,transparent 99%);
+  backdrop-filter:blur(3px) saturate(1.22) brightness(1.10);
 }
-.study-transfer-ring:nth-of-type(4) {animation-delay:.30s;border-width:3px;}
-.study-transfer-ring:nth-of-type(5) {animation-delay:.43s;border-width:1px;}
-.study-transfer-water {
-  background:radial-gradient(circle,transparent 12%,rgb(var(--transfer-water) / .09) 39%,
-    rgb(var(--transfer-crest) / .13) 52%,transparent 68%);
-  animation:study-transfer-water 1s cubic-bezier(.16,.65,.26,1) .16s both;
+.study-transfer-wake {
+  background:radial-gradient(circle closest-side,
+    transparent 83%,rgb(var(--transfer-water) / .12) 88%,
+    rgb(var(--transfer-crest) / .42) 89%,rgb(var(--transfer-water) / .18) 90%,transparent 95%);
+  animation-delay:calc(var(--transfer-lead) + 135ms);
 }
+.study-transfer-wake:nth-of-type(4) {animation-delay:calc(var(--transfer-lead) + 250ms);--wave-depth:.43;}
 .study-transfer-drop {
   width:12px;height:16px;border-radius:64% 64% 64% 64% / 76% 76% 40% 40%;
   background:radial-gradient(circle at 32% 32%,rgb(var(--transfer-crest) / .9),rgb(var(--transfer-water) / .62) 74%);
@@ -44,16 +48,11 @@
   82% {transform:translateY(0) scale(.78,1.12);opacity:.9;}
   100% {transform:scale(1.7,.24);opacity:0;}
 }
-@keyframes study-transfer-ripple {
-  0% {transform:scale(.012,.008);opacity:0;}
-  14% {opacity:.85;}
-  56% {opacity:.44;}
-  100% {transform:scale(1.18,.95);opacity:0;}
-}
-@keyframes study-transfer-water {
-  0% {transform:scale(.045,.032);opacity:0;}
-  28% {opacity:.82;}
-  100% {transform:scale(.72,.56);opacity:0;}
+@keyframes study-transfer-expand {
+  0% {transform:scale(.035);opacity:0;}
+  13% {opacity:var(--wave-depth,.92);}
+  73% {opacity:var(--wave-depth,.92);}
+  100% {transform:scale(1.155);opacity:0;}
 }
 .study-transfer-flow {
   width:clamp(235px,67vw,1020px);height:clamp(54px,16vh,170px);
@@ -88,5 +87,5 @@
 }
 @media (prefers-reduced-motion:reduce) {
   .study-transfer-effect .study-transfer-glint {animation:study-transfer-glint .33s ease-out both;}
-  .study-transfer-effect :is(.study-transfer-drop,.study-transfer-water,.study-transfer-ring,.study-transfer-flow) {animation:none;display:none;}
+  .study-transfer-effect :is(.study-transfer-drop,.study-transfer-glass-wave,.study-transfer-wake,.study-transfer-flow) {animation:none;display:none;}
 }

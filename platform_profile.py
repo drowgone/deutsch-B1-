@@ -6,6 +6,7 @@ import os
 import sqlite3
 import obsidian_lessons
 from contextlib import closing
+from copy import deepcopy
 from pathlib import Path
 
 DATABASE = Path(__file__).resolve().parent / ".platform-data" / "profile.sqlite3"
@@ -215,6 +216,49 @@ def validate_update(payload):
             raise ValueError("Invalid number")
 
 
+# Receive feedback follows saved content, not playback position, preferences or study statistics.
+WAVE_LIBRARY_KEYS = {"customLessons", "customReadingTexts", "customGoetheTasks", "customWords"}
+WAVE_WORD_BYTES = 64 * 1024
+
+
+def wave_content(profile, paths):
+    state = profile.get("state", {})
+    result = {}
+    if isinstance(state, dict):
+        for path in paths:
+            if path[0] != "state":
+                continue
+            for key in WAVE_LIBRARY_KEYS if len(path) == 1 else WAVE_LIBRARY_KEYS.intersection(path[1:2]):
+                if isinstance(state.get(key), list):
+                    result[key] = state[key]
+    if any(path[0] == "subtitles" for path in paths) and isinstance(profile.get("subtitles"), dict):
+        result["subtitles"] = profile["subtitles"]
+    return result
+
+
+def has_wave_content(before, after):
+    for kind, rows in after.items():
+        if kind == "subtitles":
+            previous = before.get(kind, {})
+            if any(isinstance(row, dict) and isinstance(row.get("text"), str) and row["text"]
+                   and row["text"] != (previous.get(key) or {}).get("text")
+                   for key, row in rows.items() if isinstance(previous.get(key, {}), dict)):
+                return True
+            continue
+        previous = keyed(before.get(kind, []))
+        updated = (row for key, row in keyed(rows).items() if isinstance(row, dict) and previous.get(key) != row)
+        if kind != "customWords":
+            if next(updated, None) is not None:
+                return True
+        else:
+            size = 0
+            for row in updated:
+                size += len(json.dumps(row, ensure_ascii=False).encode())
+                if size >= WAVE_WORD_BYTES:
+                    return True
+    return False
+
+
 def apply_profile(payload, *, mobile=False):
     validate_update(payload)
     token, changes = payload["token"], payload["changes"]
@@ -230,7 +274,8 @@ def apply_profile(payload, *, mobile=False):
         if db.execute("SELECT 1 FROM applied WHERE token = ?", (token,)).fetchone():
             return False
         profile = read(db)
-        original = json.dumps(profile, ensure_ascii=False, allow_nan=False) if mobile else None
+        wave_paths = [c["path"] for c in changes] if mobile else []
+        before_wave = deepcopy(wave_content(profile, wave_paths)) if wave_paths else {}
         track = any(c["path"][0] == "state" and (len(c["path"]) == 1 or c["path"][1] == "customLessons") for c in changes)
         before = obsidian_lessons.lessons(profile) if track else {}
         previous = keyed(profile.get("state", {}).get("customLessons", [])) if track else {}
@@ -250,6 +295,7 @@ def apply_profile(payload, *, mobile=False):
                 parent[key] = value
         if track and isinstance(profile.get("state", {}).get("customLessons"), list):
             profile["state"]["customLessons"] = unique_lessons(profile["state"]["customLessons"], previous)
+        received_content = bool(wave_paths and has_wave_content(before_wave, wave_content(profile, wave_paths)))
         encoded = json.dumps(profile, ensure_ascii=False, allow_nan=False)
         db.execute("INSERT OR REPLACE INTO profile (id, data) VALUES (1, ?)", (encoded,))
         db.execute("INSERT INTO applied (token) VALUES (?)", (token,))
@@ -258,4 +304,4 @@ def apply_profile(payload, *, mobile=False):
             obsidian_lessons.enqueue(db,before,obsidian_lessons.lessons(profile))
     if track:
         obsidian_lessons.wake.set()
-    return encoded != original if mobile else bool(changes)
+    return received_content if mobile else bool(changes)

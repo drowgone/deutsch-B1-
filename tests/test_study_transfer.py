@@ -60,6 +60,7 @@ class StudyTransferTests(unittest.TestCase):
                 return data
 
             initial = events()
+            self.assertEqual(initial["receivePolicy"],"content-v1")
             self.assertEqual(initial["directions"],[])
             self.assertEqual(call("mobile","GET","/api/study-transfer")[0],403)
             self.assertEqual(call("desktop","GET","/api/study-transfer",extra={"Origin":"https://foreign.test"})[0],403)
@@ -68,18 +69,24 @@ class StudyTransferTests(unittest.TestCase):
             self.assertEqual(call("mobile","POST","/api/study-profile",update,{"X-Deutsch-Link":"invalid"})[0],403)
             self.assertEqual(events(initial["cursor"])["directions"],[])
             self.assertEqual(call("mobile","POST","/api/study-profile",update)[0],200)
+            self.assertEqual(events(initial["cursor"])["directions"],[])
+            lesson = {"token":"phone-lesson","changes":[{"path":["state","customLessons"],"value":[
+                {"id":13,"title":"Die Welle","level":"A2.1","words":[]}]}]}
+            self.assertEqual(call("mobile","POST","/api/study-profile",lesson)[0],200)
             received = events(initial["cursor"])
             self.assertEqual(received["directions"],["receive"])
             self.assertEqual(call("mobile","POST","/api/study-profile",update)[0],200)
-            self.assertEqual(call("mobile","POST","/api/study-profile",{**update,"token":"same-value"})[0],200)
+            self.assertEqual(call("mobile","POST","/api/study-profile",{**lesson,"token":"same-value"})[0],200)
             self.assertEqual(call("mobile","HEAD","/api/study-profile")[0],200)
             self.assertEqual(call("desktop","GET","/api/study-profile")[0],200)
             self.assertEqual(events(received["cursor"])["directions"],[])
 
             status, data = call("mobile","GET","/api/study-profile?library=")
             self.assertEqual(status,200)
-            # No lesson data exists yet, so this empty library produces no animation.
-            self.assertEqual(events(received["cursor"])["directions"],[])
+            self.assertEqual(data["library"]["customLessons"][0]["id"],13)
+            downloaded = events(received["cursor"])
+            self.assertEqual(downloaded["directions"],["send"])
+            received = downloaded
             call("desktop","POST","/api/study-profile",{"token":"desktop1","changes":[
                 {"path":["state","customWords"],"value":[{"id":"w1","de":"Wasser","uz":"suv"}]}]})
             self.assertEqual(events(received["cursor"])["directions"],[])
@@ -91,3 +98,23 @@ class StudyTransferTests(unittest.TestCase):
                              {"revision":data["revision"]})
             self.assertEqual(events(sent["cursor"])["directions"],[])
             self.assertEqual(events()["directions"],[])
+
+            subtitle = {"token":"subtitles","changes":[{"path":["subtitles","test-video"],
+                        "value":{"name":"test.srt","text":"1\n00:00:00,000 --> 00:00:01,000\nWasser"}}]}
+            self.assertEqual(call("mobile","POST","/api/study-profile",subtitle)[0],200)
+            sub = events(sent["cursor"])
+            self.assertEqual(sub["directions"],["receive"])
+            with patch.multiple(platform,MOVIES=root,TV_DRAFTS=root / "drafts"), patch.object(platform,"save_tv_clip") as save:
+                meta = json.dumps({"ext":"webm","channel":"Test","cues":[]}).encode()
+                raw = meta + b"test video bytes"
+                path = "/api/tv-recordings/" + "1"*32
+                with closing(http.client.HTTPSConnection("127.0.0.1",mobile.server_port,context=trust,timeout=3)) as conn:
+                    conn.request("POST",path+"/0",raw,{"X-Deutsch-Link":token,"X-TV-Metadata":str(len(meta))})
+                    self.assertEqual(conn.getresponse().status,204)
+                self.assertEqual(events(sub["cursor"])["directions"],[])
+                self.assertEqual(call("mobile","POST",path+"/finish")[0],204)
+                video = events(sub["cursor"])
+                self.assertEqual(video["directions"],["receive"])
+                self.assertEqual(call("mobile","POST",path+"/finish")[0],204)
+                self.assertEqual(events(video["cursor"])["directions"],[])
+                save.assert_called_once()

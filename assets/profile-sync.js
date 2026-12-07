@@ -74,8 +74,20 @@ const profileSync = (() => {
     baseline = journal?.baseline || {};
     pending = journal?.pending;
     view = jsonCopy(local);
+    let remote;
+    // A stale browser outbox must not hide a readable profile from the server.
+    const fallback = () => !window.androidBase && isRecord(remote?.state)
+      ? {...local,...remote}
+      : local;
     try {
-      let remote = firstProfile ?? await request();
+      if (firstProfile != null) remote = firstProfile;
+      else {
+        try { remote = await request(); }
+        catch (error) {
+          if (window.androidBase || (error.status && error.status < 500)) throw error;
+          remote = await request();
+        }
+      }
       if (remote.workspace?.backupResume) {
         pending = undefined;
         baseline = view = jsonCopy(remote);
@@ -85,13 +97,13 @@ const profileSync = (() => {
       }
       // A pending request keeps its ID across retries. Then publish edits after that checkpoint.
       while (pending || changesBetween(baseline,view).length) {
-        if (!await flush()) return local;
+        if (!await flush()) return fallback();
         remote = await request();
       }
       loaded = true;
       return {...local,...remote};
     } catch {
-      return local;
+      return fallback();
     }
   }
 

@@ -62,13 +62,13 @@ class StudyTransferSignals:
         with self._lock:
             marker = f"{self._epoch}:{self._sequence}"
             if not re.fullmatch(re.escape(self._epoch) + r":[0-9]{1,16}", cursor or ""):
-                return {"cursor": marker, "directions": []}
+                return {"cursor": marker, "directions": [], "receivePolicy": "content-v1"}
             after = int(cursor.split(":")[1])
             cutoff = time.monotonic() - 5
             directions = [direction for direction, (sequence, stamp) in
                           sorted(self._recent.items(), key=lambda item: item[1][0])
                           if sequence > after and stamp >= cutoff]
-            return {"cursor": marker, "directions": directions}
+            return {"cursor": marker, "directions": directions, "receivePolicy": "content-v1"}
 
 
 study_transfers = StudyTransferSignals()
@@ -465,6 +465,7 @@ def finish_draft(folder):
         save_tv_clip(work / "input", work, channel, ext, cues, stamp, folder.name)
     if folder.parent == TV_DRAFTS / "mobile":
         folder.with_suffix(".saved").touch()
+        study_transfers.record("receive")
     shutil.rmtree(folder)
 
 
@@ -582,8 +583,8 @@ class Handler(BaseHTTPRequestHandler):
                 if len(raw) != size:
                     return self.send_error(400)
                 payload = json.loads(raw.decode("utf-8"), object_pairs_hook=platform_profile.checked_json_object)
-                applied = platform_profile.apply_profile(payload, mobile=self.mobile)
-                if self.mobile and applied:
+                received_content = platform_profile.apply_profile(payload, mobile=self.mobile)
+                if self.mobile and received_content:
                     study_transfers.record("receive")
                 response = b'{"saved":true}'
             else:
@@ -922,6 +923,7 @@ class Handler(BaseHTTPRequestHandler):
             cursor = unquote(query[6:]) if query.startswith("since=") else ""
             response = json.dumps(study_transfers.snapshot(cursor)).encode()
             self.send_response(200)
+            self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(response)))
             self.end_headers()
