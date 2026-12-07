@@ -1,0 +1,92 @@
+/* Viewport feedback only: no card, hit targets, or movement of the page underneath. */
+.study-transfer-effect {
+  position:fixed;inset:0;z-index:2147483000;overflow:hidden;pointer-events:none;
+  width:auto;height:auto;max-width:none;max-height:none;margin:0;padding:0;border:0;
+  background:transparent;contain:strict;
+  --transfer-water:22 116 138;
+  --transfer-glow:92 65 186;
+  --transfer-crest:237 254 255;
+}
+.dark .study-transfer-effect {
+  --transfer-water:119 222 241;
+  --transfer-glow:183 155 255;
+  --transfer-crest:231 254 255;
+}
+.study-transfer-effect::backdrop {background:transparent;pointer-events:none;}
+.study-transfer-effect > i {
+  display:block;position:absolute;left:var(--transfer-x);top:var(--transfer-y);
+  pointer-events:none;opacity:0;translate:-50% -50%;
+}
+.study-transfer-ring,.study-transfer-water {
+  width:210vmax;height:210vmax;border-radius:50%;
+}
+.study-transfer-ring {
+  border:2px solid rgb(var(--transfer-water) / .46);
+  box-shadow:0 -2px 3px rgb(var(--transfer-crest) / .44),
+    inset 0 0 8px rgb(var(--transfer-water) / .22);
+  animation:study-transfer-ripple 1.12s cubic-bezier(.18,.58,.34,1) .16s both;
+}
+.study-transfer-ring:nth-of-type(4) {animation-delay:.30s;border-width:3px;}
+.study-transfer-ring:nth-of-type(5) {animation-delay:.43s;border-width:1px;}
+.study-transfer-water {
+  background:radial-gradient(circle,transparent 12%,rgb(var(--transfer-water) / .09) 39%,
+    rgb(var(--transfer-crest) / .13) 52%,transparent 68%);
+  animation:study-transfer-water 1s cubic-bezier(.16,.65,.26,1) .16s both;
+}
+.study-transfer-drop {
+  width:12px;height:16px;border-radius:64% 64% 64% 64% / 76% 76% 40% 40%;
+  background:radial-gradient(circle at 32% 32%,rgb(var(--transfer-crest) / .9),rgb(var(--transfer-water) / .62) 74%);
+  animation:study-transfer-drop .25s cubic-bezier(.28,.04,.82,.53) both;
+}
+@keyframes study-transfer-drop {
+  0% {transform:translateY(-52px) scale(.75,1.2);opacity:0;}
+  30% {opacity:.8;}
+  82% {transform:translateY(0) scale(.78,1.12);opacity:.9;}
+  100% {transform:scale(1.7,.24);opacity:0;}
+}
+@keyframes study-transfer-ripple {
+  0% {transform:scale(.012,.008);opacity:0;}
+  14% {opacity:.85;}
+  56% {opacity:.44;}
+  100% {transform:scale(1.18,.95);opacity:0;}
+}
+@keyframes study-transfer-water {
+  0% {transform:scale(.045,.032);opacity:0;}
+  28% {opacity:.82;}
+  100% {transform:scale(.72,.56);opacity:0;}
+}
+.study-transfer-flow {
+  width:clamp(235px,67vw,1020px);height:clamp(54px,16vh,170px);
+  border-radius:50%;
+  background:
+    radial-gradient(ellipse 45% 18% at 54% 38%,rgb(var(--transfer-glow) / .25),transparent 100%),
+    radial-gradient(ellipse 47% 30% at 51% 61%,rgb(var(--transfer-glow) / .15),transparent 100%),
+    radial-gradient(ellipse 48% 49% at 55% 46%,rgb(var(--transfer-glow) / .12),transparent 100%);
+  animation:study-transfer-flow 1.03s cubic-bezier(.32,.05,.44,1) both;
+}
+.study-transfer-flow::before,.study-transfer-flow::after {
+  content:"";position:absolute;inset:26% 8% 33%;border-radius:50%;
+  border-top:2px solid rgb(var(--transfer-glow) / .43);
+  mask-image:linear-gradient(90deg,transparent 12%,#000 63%,transparent 97%);
+}
+.study-transfer-flow::after {inset:41% 16% 14% 3%;border-width:1px;transform:rotate(2deg);}
+.study-transfer-glint {
+  width:78px;height:78px;border-radius:50%;
+  background:radial-gradient(circle,rgb(var(--transfer-glow) / .27),transparent 68%);
+  animation:study-transfer-glint .36s ease-out .76s both;
+}
+.study-transfer-effect[data-direction=receive] {--transfer-glow:var(--transfer-water);}
+@keyframes study-transfer-flow {
+  0% {transform:translate(var(--transfer-from-x),var(--transfer-from-y)) rotate(var(--transfer-angle)) scale(.72,1.08);opacity:0;}
+  24% {opacity:.9;}
+  70% {opacity:.78;}
+  100% {transform:translate(0,0) rotate(var(--transfer-angle)) scale(.085,.22);opacity:0;}
+}
+@keyframes study-transfer-glint {
+  0%,100% {opacity:0;}
+  40% {opacity:1;}
+}
+@media (prefers-reduced-motion:reduce) {
+  .study-transfer-effect .study-transfer-glint {animation:study-transfer-glint .33s ease-out both;}
+  .study-transfer-effect :is(.study-transfer-drop,.study-transfer-water,.study-transfer-ring,.study-transfer-flow) {animation:none;display:none;}
+}

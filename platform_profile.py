@@ -228,8 +228,9 @@ def apply_profile(payload, *, mobile=False):
     with closing(connect()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         if db.execute("SELECT 1 FROM applied WHERE token = ?", (token,)).fetchone():
-            return
+            return False
         profile = read(db)
+        original = json.dumps(profile, ensure_ascii=False, allow_nan=False) if mobile else None
         track = any(c["path"][0] == "state" and (len(c["path"]) == 1 or c["path"][1] == "customLessons") for c in changes)
         before = obsidian_lessons.lessons(profile) if track else {}
         previous = keyed(profile.get("state", {}).get("customLessons", [])) if track else {}
@@ -249,11 +250,12 @@ def apply_profile(payload, *, mobile=False):
                 parent[key] = value
         if track and isinstance(profile.get("state", {}).get("customLessons"), list):
             profile["state"]["customLessons"] = unique_lessons(profile["state"]["customLessons"], previous)
-        db.execute("INSERT OR REPLACE INTO profile (id, data) VALUES (1, ?)",
-                   (json.dumps(profile, ensure_ascii=False, allow_nan=False),))
+        encoded = json.dumps(profile, ensure_ascii=False, allow_nan=False)
+        db.execute("INSERT OR REPLACE INTO profile (id, data) VALUES (1, ?)", (encoded,))
         db.execute("INSERT INTO applied (token) VALUES (?)", (token,))
         db.execute("DELETE FROM applied WHERE stamp <= (SELECT max(stamp) - 512 FROM applied)")
         if track:
             obsidian_lessons.enqueue(db,before,obsidian_lessons.lessons(profile))
     if track:
         obsidian_lessons.wake.set()
+    return encoded != original if mobile else bool(changes)

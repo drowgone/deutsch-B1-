@@ -3444,6 +3444,9 @@
         </select></div>`;
     }
 
+    // Small libraries should not hide their last few lessons on a second page.
+    const LESSONS_INLINE_LIMIT = 60;
+
     function renderLessons() {
       const allLessons = getAllLessons();
       const q = ui.lessonSearch.trim().toLowerCase();
@@ -3457,10 +3460,11 @@
         return true;
       });
 
-      const totalPages = Math.max(1, Math.ceil(filteredLessons.length / ui.lessonsPerPage));
-      if (ui.lessonPage > totalPages) ui.lessonPage = totalPages;
+      const totalPages = filteredLessons.length <= LESSONS_INLINE_LIMIT ? 1
+        : Math.ceil(filteredLessons.length / ui.lessonsPerPage);
+      ui.lessonPage = Math.max(1, Math.min(totalPages, Number(ui.lessonPage) || 1));
       const start = (ui.lessonPage - 1) * ui.lessonsPerPage;
-      const pagedLessons = filteredLessons.slice(start, start + ui.lessonsPerPage);
+      const pagedLessons = totalPages === 1 ? filteredLessons : filteredLessons.slice(start, start + ui.lessonsPerPage);
 
       const lesson = allLessons.find(l => Number(l.id) === Number(state.selectedLessonId)) || allLessons[0];
       const lessonIdx = allLessons.findIndex(l => Number(l.id) === Number(lesson.id));
@@ -3503,7 +3507,7 @@
           <aside class="lg:col-span-4 xl:col-span-3">
             <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm lg:sticky lg:top-24 space-y-3">
               <div class="flex items-center justify-between gap-2">
-                <h2 class="font-bold text-slate-900 text-sm">Darslar (${filteredLessons.length})</h2>
+                <h2 class="font-bold text-slate-900 text-sm">Darslar (${filteredLessons.length}${filteredLessons.length !== allLessons.length ? ` / ${allLessons.length}` : ""})</h2>
                 <button type="button" data-action="open-sync" class="text-xs font-bold text-amber-700 hover:text-amber-800 flex items-center gap-1">
                   <i data-lucide="plus" class="w-3.5 h-3.5"></i>
                   <span>Jadvaldan</span>
@@ -3528,7 +3532,7 @@
                 ${pagedLessons.length === 0 ? `<div class="text-xs text-slate-500 p-3 text-center">Dars topilmadi.</div>` : pagedLessons.map(item => lessonRow(item)).join("")}
               </div>
 
-              ${totalPages > 1 ? `<div class="desktop-lesson-pages">${renderPagination(ui.lessonPage, totalPages, "set-lesson-page")}</div>` : ""}
+              ${totalPages > 1 ? `<div class="desktop-lesson-pages"><p class="text-xs text-slate-500 mb-1">${start + 1}–${start + pagedLessons.length} / ${filteredLessons.length} dars</p>${renderPagination(ui.lessonPage, totalPages, "set-lesson-page")}</div>` : ""}
             </div>
           </aside>
 
@@ -6831,7 +6835,9 @@
         const {id, value} = e.target;
         if (id === "mobile-lesson-select") {
           state.selectedLessonId = Number(value);
-          ui.lessonPage = Math.floor((e.target.selectedIndex - (e.target.options[0]?.value === '' ? 1 : 0)) / ui.lessonsPerPage) + 1;
+          const offset = e.target.options[0]?.value === '' ? 1 : 0;
+          ui.lessonPage = e.target.options.length - offset <= LESSONS_INLINE_LIMIT ? 1
+            : Math.floor(Math.max(0, e.target.selectedIndex - offset) / ui.lessonsPerPage) + 1;
           ui.showLessonTranslation = false;
           saveState();
         } else {

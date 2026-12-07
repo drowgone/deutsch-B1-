@@ -45,6 +45,35 @@ _backup_tickets_lock = threading.Lock()
 lock = threading.Lock()
 
 
+class StudyTransferSignals:
+    """Recent direction-only signals. Never expose profile data or pairing credentials."""
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._epoch = uuid.uuid4().hex[:12]
+        self._sequence = 0
+        self._recent = {}
+
+    def record(self, direction):
+        with self._lock:
+            self._sequence += 1
+            self._recent[direction] = (self._sequence, time.monotonic())
+
+    def snapshot(self, cursor):
+        with self._lock:
+            marker = f"{self._epoch}:{self._sequence}"
+            if not re.fullmatch(re.escape(self._epoch) + r":[0-9]{1,16}", cursor or ""):
+                return {"cursor": marker, "directions": []}
+            after = int(cursor.split(":")[1])
+            cutoff = time.monotonic() - 5
+            directions = [direction for direction, (sequence, stamp) in
+                          sorted(self._recent.items(), key=lambda item: item[1][0])
+                          if sequence > after and stamp >= cutoff]
+            return {"cursor": marker, "directions": directions}
+
+
+study_transfers = StudyTransferSignals()
+
+
 def german(stream):
     tags = stream.get("tags", {})
     return (tags.get("language", "").lower().split("-")[0] in {"de", "deu", "ger"}
@@ -541,6 +570,7 @@ class Handler(BaseHTTPRequestHandler):
                 or self.headers.get("Sec-Fetch-Site") not in (None, "none", "same-origin")
                 or self.headers.get("X-Deutsch-Profile") != "1"):
             return self.send_error(403)
+        outbound = False
         try:
             if self.command == "POST":
                 if self.headers.get_content_type() != "application/json":
@@ -552,7 +582,9 @@ class Handler(BaseHTTPRequestHandler):
                 if len(raw) != size:
                     return self.send_error(400)
                 payload = json.loads(raw.decode("utf-8"), object_pairs_hook=platform_profile.checked_json_object)
-                platform_profile.apply_profile(payload, mobile=self.mobile)
+                applied = platform_profile.apply_profile(payload, mobile=self.mobile)
+                if self.mobile and applied:
+                    study_transfers.record("receive")
                 response = b'{"saved":true}'
             else:
                 profile = platform_profile.load_profile()
@@ -587,6 +619,12 @@ class Handler(BaseHTTPRequestHandler):
                     profile = platform_profile.library(profile, query[8:])
                 elif query == "focus-timer":
                     profile = {"focusTimer": profile.get("workspace", {}).get("focusTimer")}
+                outbound = self.mobile and self.command == "GET" and (
+                    query == "first-phone-profile" or query == "phone-import" or
+                    query.startswith("phone-lesson=") or
+                    (query.startswith("library=") and bool(profile.get("library"))) or
+                    (not query and bool(profile.get("state")))
+                )
                 response = json.dumps(profile, ensure_ascii=False).encode()
         except (KeyError, TypeError, ValueError, RecursionError):
             return self.send_error(400)
@@ -601,6 +639,8 @@ class Handler(BaseHTTPRequestHandler):
         if body or self.command == "POST":
             try:
                 self.wfile.write(response)
+                if outbound:
+                    study_transfers.record("send")
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
@@ -875,6 +915,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_project_archive(profile)
         if path == "/api/pair" and not self.mobile:
             return mobile_link.desktop(self)
+        if path == "/api/study-transfer":
+            if self.mobile or self.command != "GET" or self.headers.get("X-Deutsch-Profile") != "1":
+                return self.send_error(403)
+            query = urlsplit(self.path).query
+            cursor = unquote(query[6:]) if query.startswith("since=") else ""
+            response = json.dumps(study_transfers.snapshot(cursor)).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response)))
+            self.end_headers()
+            self.wfile.write(response)
+            return
         if path == "/api/study-profile":
             return self.study_profile(body)
         if path == "/api/status" and self.command in {"GET", "HEAD"}:
