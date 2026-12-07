@@ -99,10 +99,10 @@
     defs.append(clip,sheen);
     svg.append(defs);
     const glass=document.createElement('div');
-    glass.className=phone ? 'study-transfer-glass study-transfer-phone-glass' : 'study-transfer-glass';
+    glass.className='study-transfer-glass';
     glass.style.setProperty('clip-path','url(#'+id+'-clip)');
     layer.append(glass,svg);
-    const fronts = (phone ? [0,165,310] : [0,155,WAVE_TAIL]).map((delay,i) => {
+    const fronts = [0,155,WAVE_TAIL].map((delay,i) => {
       const group=svgNode('g',{opacity:'0'});
       const shade=svgNode('path',{class:'study-transfer-water-shadow','stroke-width':i===0 ? 3.6 : 1.8});
       const light=svgNode('path',{stroke:'url(#'+id+'-light)','stroke-width':i===0 ? 1.65 : 1.1});
@@ -110,9 +110,8 @@
       svg.append(group);
       return {delay,phase:i*1.23,group,shade,light};
     });
-    // The app is overlay-only: never look up, restyle or deform a card there.
-    const elastic = phone ? null : elasticCards(defs,id,x,y,radius);
-    const waveTime=phone ? 1420 : WAVE_TIME;
+    const elastic = elasticCards(defs,id,x,y,radius);
+    const waveTime=WAVE_TIME;
     let frame = 0, start, last = -Infinity;
     function tick(now) {
       start ??= now;
@@ -128,16 +127,9 @@
           if (i===0) glass.style.opacity=(alpha*.86).toFixed(3);
           if (!alpha) continue;
           const samples=waveSamples(radius,t,phase);
-          // Each sheet also drifts toward the screen centre as it spreads.
-          const pull=phone ? .27*smooth(t) : 0;
-          const ox=x+(innerWidth*.46-x)*pull+radius*pull*.15*Math.sin(t*6+phase);
-          const oy=y+(innerHeight*.39-y)*pull;
-          light.setAttribute('d',contour(ox,oy,samples,.13));
-          shade.setAttribute('d',contour(ox,oy,samples,-.22));
-          if (i===0) {
-            const rim=phone ? .82 : 1.14;
-            footprint.setAttribute('d',contour(ox,oy,samples,rim)+contour(ox,oy,samples,-rim));
-          }
+          light.setAttribute('d',contour(x,y,samples,.13));
+          shade.setAttribute('d',contour(x,y,samples,-.22));
+          if (i===0) footprint.setAttribute('d',contour(x,y,samples,1.14)+contour(x,y,samples,-1.14));
         }
       }
       frame=requestAnimationFrame(tick);
@@ -229,18 +221,91 @@
     return width && height && x>=0 && x<=innerWidth && y>=0 && y<=innerHeight ? [x,y] : corner;
   }
 
-  function phonePageBreath() {
-    const page=document.getElementById('app-root');
-    if (!page?.animate) return () => {};
-    const {top,height}=page.getBoundingClientRect();
-    // Scale around the visible area, even in a long scrolling lesson.
-    const transformOrigin='50% '+Math.round(Math.max(0,Math.min(height,innerHeight*.47-top)))+'px';
-    const motion=page.animate([
-      {scale:'1',transformOrigin,easing:'cubic-bezier(.32,.06,.24,1)'},
-      {scale:'1.012',transformOrigin,offset:.42,easing:'cubic-bezier(.22,.65,.35,1)'},
-      {scale:'1',transformOrigin}
-    ],{duration:1810});
-    return () => motion.cancel();
+  const PHONE_TIME = 1240;
+  const PHONE_LIFE = 1560;
+
+  function phoneWater(layer,x,y,radius) {
+    // One lightweight light veil. Avoid sampling/rasterising the WebView behind it.
+    const w=innerWidth,h=innerHeight,dpr=Math.min(1.2,window.devicePixelRatio||1);
+    const canvas=document.createElement('canvas');
+    canvas.className='study-transfer-veil';
+    canvas.width=Math.max(1,Math.round(w*dpr));
+    canvas.height=Math.max(1,Math.round(h*dpr));
+    const ctx=canvas.getContext?.('2d');
+    if (!ctx) return () => {};
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    const light=ctx.createLinearGradient(0,h*.92,w*.94,h*.08);
+    light.addColorStop(0,'rgba(255,255,255,.12)');
+    light.addColorStop(.29,'rgba(255,255,255,.88)');
+    light.addColorStop(.51,'rgba(255,255,255,.45)');
+    light.addColorStop(.75,'rgba(255,255,255,.78)');
+    light.addColorStop(1,'rgba(255,255,255,.14)');
+    ctx.fillStyle=light;
+    layer.append(canvas);
+    const dark=document.documentElement.classList.contains('dark');
+    const r=new Float32Array(POINTS),thick=new Float32Array(POINTS);
+    let ox=x,oy=y,frame=0,start,last=-Infinity;
+    function choose(t,phase) {
+      const pull=.29*smooth(t);
+      ox=x+(w*.43-x)*pull+radius*pull*.14*Math.sin(t*5.7+phase);
+      oy=y+(h*.39-y)*pull;
+      for(let i=0;i<POINTS;i++) {
+        const angle=angles[i];
+        r[i]=liquidRadius(angle,t,radius,phase);
+        thick[i]=(8+22*smooth(t/.69))*
+          (1+.35*Math.sin(angle*3+t*6.9+phase)+.17*Math.sin(angle*5-t*4.2));
+      }
+    }
+    function ring(edge) {
+      let firstX=0,firstY=0,prevX=0,prevY=0;
+      for(let i=0;i<POINTS;i++) {
+        const d=Math.max(1,r[i]+thick[i]*edge), nx=ox+cos[i]*d,ny=oy+sin[i]*d;
+        if(i===0){firstX=nx;firstY=ny;}
+        if(i===1)ctx.moveTo((firstX+nx)*.5,(firstY+ny)*.5);
+        if(i>1)ctx.quadraticCurveTo(prevX,prevY,(prevX+nx)*.5,(prevY+ny)*.5);
+        prevX=nx;prevY=ny;
+      }
+      ctx.quadraticCurveTo(prevX,prevY,(prevX+firstX)*.5,(prevY+firstY)*.5);
+      ctx.quadraticCurveTo(firstX,firstY,(firstX+ox+cos[1]*Math.max(1,r[1]+thick[1]*edge))*.5,
+        (firstY+oy+sin[1]*Math.max(1,r[1]+thick[1]*edge))*.5);
+      ctx.closePath();
+    }
+    function veil(outer,inner,alpha) {
+      if(alpha<=0)return;
+      ctx.beginPath(); ring(outer);ring(inner);
+      ctx.globalAlpha=alpha;
+      ctx.fill('evenodd');
+    }
+    function tick(now) {
+      start??=now;
+      const elapsed=now-start;
+      if(now-last>=13) {
+        last=now;
+        ctx.clearRect(0,0,w,h);
+        const echo=(elapsed-172)/PHONE_TIME;
+        const tone=dark ? 1 : .8;
+        if(echo>0&&echo<1) {
+          choose(echo,1.18);
+          const alpha=tone*smooth(echo/.18)*(1-smooth((echo-.57)/.43));
+          veil(.97,-.98,.08*alpha);veil(.59,-.65,.10*alpha);
+        }
+        const t=elapsed/PHONE_TIME;
+        if(t>0&&t<1) {
+          choose(t,0);
+          const alpha=tone*smooth(t/.13)*(1-smooth((t-.68)/.32));
+          veil(1.45,-1.39,.075*alpha);veil(1.05,-1.07,.10*alpha);
+          veil(.70,-.79,.13*alpha);veil(.42,-.43,.13*alpha);
+        }
+      }
+      if(elapsed<PHONE_LIFE)frame=requestAnimationFrame(tick);
+    }
+    frame=requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }
+
+  function phoneWindowBreath() {
+    try { window.prompt('deutsch-android','{"action":"eco-zoom"}'); }
+    catch { /* Some non-native previews expose no Android bridge. */ }
   }
 
   function paint() {
@@ -272,16 +337,15 @@
       const node = document.createElement('i');
       node.className = 'study-transfer-glint';
       layer.append(node);
-    } else endLiquid = liquidSurface(layer,anchorX,anchorY,radius);
+    } else endLiquid = phone ? phoneWater(layer,anchorX,anchorY,radius) : liquidSurface(layer,anchorX,anchorY,radius);
     document.body.append(layer);
     try { layer.showPopover?.(); } catch { layer.removeAttribute('popover'); }
-    const endPage = phone && !reduce ? phonePageBreath() : () => {};
+    if (phone && !reduce) phoneWindowBreath();
     return new Promise(resolve => setTimeout(() => {
       endLiquid();
-      endPage();
       layer.remove();
       resolve();
-    },reduce ? 340 : phone ? 1880 : WAVE_LIFE));
+    },reduce ? 340 : phone ? PHONE_LIFE : WAVE_LIFE));
   }
 
   async function play() {

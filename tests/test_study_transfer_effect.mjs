@@ -8,7 +8,9 @@ function setup({mobile=false,reduced=false,busy=false,hidden=false,tucked=false,
   const timers=new Map(), recorded=[], requests=[], answers=[], notices=[];
   let id=0;
   const frames=new Map(), attrs=new Map(), cache=new Map();
-  const zoom=[];
+  const zoom=[],nativeMessages=[],fills=[];
+  const context={setTransform(){},clearRect(){},beginPath(){},moveTo(){},quadraticCurveTo(){},closePath(){},
+    createLinearGradient(){return {addColorStop(){}};},fill(rule){fills.push({rule,alpha:this.globalAlpha});}};
   let cardQueries=0;
   const page={getAttribute:()=>busy?'true':'false',getBoundingClientRect:()=>({top:-180,height:1600}),
     animate(frames,options){const entry={frames,options,cancelled:false};zoom.push(entry);return {cancel(){entry.cancelled=true;}};}};
@@ -17,17 +19,17 @@ function setup({mobile=false,reduced=false,busy=false,hidden=false,tucked=false,
     getBoundingClientRect:()=>({top:785,left:1070,width:85,height:50})};
   const sty=()=>({setProperty(key,value){this[key]=value;},getPropertyValue(key){return this[key]||'';},
     getPropertyPriority(){return '';},removeProperty(key){delete this[key];}});
-  const cards=[60,500,950].map(left=>({isConnected:true,style:sty(),
+  const cards=[60,500,950].map(left=>({isConnected:true,style:sty(),getContext:()=>context,
     getBoundingClientRect:()=>({left,top:330,right:left+180,bottom:450,width:180,height:120})
   }));
-  const create=(tag)=>({tag,children:[],dataset:{},attributes:{},style:sty(),
+  const create=(tag)=>({tag,children:[],dataset:{},attributes:{},style:sty(),getContext:()=>context,
     append(...nodes){this.children.push(...nodes);},setAttribute(key,value){this.attributes[key]=value;},remove(){this.removed=true;}});
   const doc={hidden,documentElement:{classList:{contains:()=>false}},querySelectorAll:()=>{cardQueries++;return cards;},
     querySelector:sel=>sel==='#phone-tabs [data-link-indicator]'?phoneButton:null,addEventListener(k,f){attrs.set(k,f);},body:{append(el){recorded.push(el);}},
     getElementById:(id)=>id==='app-root'?page:
       id==='phone-tabs'?bottom:{getBoundingClientRect:()=>({top:10,left:1000,width:36,height:36})},
     createElement:create,createElementNS:create};
-  const window={androidBase:mobile?'http://127.0.0.1:12345':undefined,devicePixelRatio:3};
+  const window={androidBase:mobile?'http://127.0.0.1:12345':undefined,devicePixelRatio:3,prompt:(key,body)=>nativeMessages.push([key,JSON.parse(body).action])};
   vm.runInNewContext(src,{
     window,location:{protocol:'http:',hostname:'127.0.0.1'},
     document:doc,innerWidth:1200,innerHeight:850,matchMedia:()=>({matches:reduced}),AbortSignal,
@@ -46,7 +48,7 @@ function setup({mobile=false,reduced=false,busy=false,hidden=false,tucked=false,
   function frame(ms){const [key,f]=frames.entries().next().value;frames.delete(key);f(ms);}
   return {recorded,requests,answers,run,timers,cards,notices,frame,feedback:window.studyTransferFeedback,
     setHidden(value){doc.hidden=value;attrs.get('visibilitychange')?.();},
-    ready(){busy=false;},showBar(){barVisible=true;},get cardQueries(){return cardQueries;},bottom,zoom};
+    ready(){busy=false;},showBar(){barVisible=true;},get cardQueries(){return cardQueries;},bottom,zoom,nativeMessages,fills};
 }
 
 test('desktop renders organic glass for receiving and ignores sending',async()=>{
@@ -123,24 +125,21 @@ test('Android animates downloaded content from Wi-Fi; receipt is announced once'
   await new Promise(setImmediate);
   assert.equal(f.recorded[0].style['--transfer-x'],'1112.5px');
   assert.equal(f.recorded[0].style['--transfer-y'],'810px');
-  const [glass,svg]=f.recorded[0].children;
-  assert.match(glass.className,/study-transfer-phone-glass/);
-  assert.equal(svg.tag,'http://www.w3.org/2000/svg');
-  assert.equal(svg.children[0].children.length,2);
-  const band=svg.children[0].children[0].children[0];
+  const [veil]=f.recorded[0].children;
+  assert.equal(veil.className,'study-transfer-veil');
+  assert.equal(veil.tag,'canvas');
+  assert.equal(f.recorded[0].children.length,1);
+  assert.equal(veil.width,1440);
   f.frame(0);f.frame(250);
-  const before=band.attributes.d;
-  f.frame(350);
-  assert.ok(before && before!==band.attributes.d);
+  assert.ok(f.fills.length>=4);
+  assert.ok(f.fills.every(fill=>fill.rule==='evenodd' && fill.alpha>=0 && fill.alpha<=.13));
   assert.equal(f.cardQueries,0);
   assert.ok(f.cards.every(card=>!card.style.filter));
-  assert.equal(f.zoom.length,1);
-  assert.equal(f.zoom[0].frames.map(frame=>frame.scale).join(','),'1,1.012,1');
-  assert.equal(f.zoom[0].options.duration,1810);
+  assert.equal(f.zoom.length,0);
+  assert.deepEqual(f.nativeMessages,[['deutsch-android','eco-zoom']]);
   assert.deepEqual(f.notices,[]);
-  await f.run(1880);
+  await f.run(1560);
   await readyWave;
-  assert.equal(f.zoom[0].cancelled,true);
   assert.equal(f.bottom.dataset.ecoWave,undefined);
   assert.deepEqual(f.notices,[{message:'Dars, video qo‘shildi.',type:'success',removed:true}]);
   assert.equal(f.requests.length,0);
@@ -156,6 +155,7 @@ test('Android reduced motion does not zoom the page or touch cards',async()=>{
   f.feedback.receive(['lesson']);
   assert.deepEqual(f.recorded[0].children.map(x=>x.className),['study-transfer-glint']);
   assert.equal(f.zoom.length,0);
+  assert.equal(f.nativeMessages.length,0);
   assert.equal(f.cardQueries,0);
   await f.run(340);
 });
@@ -168,7 +168,7 @@ test('Android starts at the bottom right without opening hidden navigation',asyn
     assert.equal(f.recorded[0].style['--transfer-x'],'1188px');
     assert.equal(f.recorded[0].style['--transfer-y'],'838px');
     assert.equal(f.bottom.dataset.ecoWave,undefined);
-    await f.run(1880);
+      await f.run(1560);
     assert.equal(f.notices[0].message,'Video qo‘shildi.');
   }
 });

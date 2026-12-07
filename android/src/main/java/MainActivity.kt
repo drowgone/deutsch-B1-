@@ -63,6 +63,7 @@ class MainActivity : Activity() {
     private val bootColorEvaluator = ArgbEvaluator()
     private var bootProgress = 0f
     private var bootAnimator: ValueAnimator? = null
+    private var ecoZoomAnimator: ValueAnimator? = null
     private val firstOpenPermissionRequest = 37
     private var statusBlend: Pair<GradientDrawable, GradientDrawable>? = null
     @Volatile private var webStatusInset = 0f
@@ -198,6 +199,11 @@ class MainActivity : Activity() {
                 }
                 when (data.optString("action")) {
                     "boot-ready" -> finishWebBoot(data.optBoolean("reduced"))
+                    "eco-zoom" -> {
+                        web.post { startEcoZoom() }
+                        result.confirm("")
+                        return true
+                    }
                     "break-alarm" -> BreakAlarm.schedule(this@MainActivity,data.optLong("end"),data.optBoolean("last"),data.optBoolean("enabled"))
                     "clear-notice" -> getSystemService(NotificationManager::class.java).cancel(8)
                     "notice-status" -> {
@@ -690,7 +696,32 @@ class MainActivity : Activity() {
         web.evaluateJavascript("window.androidBack?.()") { if (it != "true" && !miniWindow()) moveTaskToBack(true) }
     }
 
+    private fun startEcoZoom() {
+        if (!hasWindowFocus() || isInPictureInPictureMode || fullscreen != null ||
+            !ValueAnimator.areAnimatorsEnabled() || ecoZoomAnimator?.isRunning == true) return
+        ecoZoomAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1530
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener {
+                val progress = (it.animatedValue as Float).toDouble()
+                val rise = kotlin.math.sin(Math.PI * progress)
+                val scale = (1.0 + .012 * rise * rise).toFloat()
+                layout.scaleX = scale
+                layout.scaleY = scale
+            }
+            start()
+        }
+    }
+
+    private fun stopEcoZoom() {
+        ecoZoomAnimator?.cancel()
+        ecoZoomAnimator = null
+        layout.scaleX = 1f
+        layout.scaleY = 1f
+    }
+
     override fun onPause() {
+        stopEcoZoom()
         BreakAlarm.foreground = false
         previewId?.let { sampleEvent(it,"done") }
         val selector = if (recording) "video:not(.tv-console video)" else "video"
