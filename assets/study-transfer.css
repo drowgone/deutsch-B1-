@@ -1,82 +1,35 @@
-/* Viewport feedback only: no card, hit targets, or movement of the page underneath. */
+/* Neutral moving glass, clipped to a narrow, living wave front. */
 .study-transfer-effect {
   position:fixed;inset:0;z-index:2147483000;overflow:hidden;pointer-events:none;
   width:auto;height:auto;max-width:none;max-height:none;margin:0;padding:0;border:0;
   background:transparent;contain:strict;
-  --transfer-water:22 116 138;
-  --transfer-glow:92 65 186;
-  --transfer-crest:237 254 255;
-}
-.dark .study-transfer-effect {
-  --transfer-water:119 222 241;
-  --transfer-glow:183 155 255;
-  --transfer-crest:231 254 255;
 }
 .study-transfer-effect::backdrop {background:transparent;pointer-events:none;}
-.study-transfer-effect > i {
-  display:block;position:absolute;left:var(--transfer-x);top:var(--transfer-y);
-  pointer-events:none;opacity:0;translate:-50% -50%;
+.study-transfer-liquid,.study-transfer-glass {position:absolute;inset:0;pointer-events:none;}
+.study-transfer-liquid {display:block;width:100%;height:100%;overflow:hidden;fill:none;}
+.study-transfer-water-shadow {stroke:rgb(0 0 0 / .14);}
+.dark .study-transfer-water-shadow {stroke:rgb(0 0 0 / .36);}
+.study-transfer-glass {
+  opacity:0;
+  background:rgb(255 255 255 / .065);
+  -webkit-backdrop-filter:blur(1.8px) brightness(1.06) contrast(1.035);
+  backdrop-filter:blur(1.8px) brightness(1.06) contrast(1.035);
 }
-/* A moving translucent glass band, not a tinted screen-sized rectangle. */
-.study-transfer-glass-wave,.study-transfer-wake {
-  width:var(--transfer-diameter);height:var(--transfer-diameter);border-radius:50%;
-  animation:study-transfer-expand var(--transfer-wave-time) linear var(--transfer-lead) both;
+.dark .study-transfer-glass {background:rgb(255 255 255 / .09);}
+[data-android-app] .study-transfer-glass {
+  -webkit-backdrop-filter:blur(1px) brightness(1.06);
+  backdrop-filter:blur(1px) brightness(1.06);
 }
-.study-transfer-glass-wave {
-  background:radial-gradient(circle closest-side,
-    transparent 61%,rgb(var(--transfer-water) / .08) 72%,transparent 79%,
-    rgb(var(--transfer-crest) / .33) 85%,rgb(var(--transfer-crest) / .61) 88%,
-    rgb(var(--transfer-water) / .27) 91%,transparent 100%);
-  mask-image:radial-gradient(circle closest-side,transparent 61%,#000 77%,#000 93%,transparent 100%);
-  backdrop-filter:blur(3px) saturate(1.22) brightness(1.10);
-}
-.study-transfer-wake {
-  background:radial-gradient(circle closest-side,
-    transparent 72%,rgb(var(--transfer-water) / .08) 80%,
-    rgb(var(--transfer-crest) / .42) 87%,rgb(var(--transfer-water) / .20) 91%,transparent 99%);
-  animation-delay:calc(var(--transfer-lead) + 135ms);
-  --wave-depth:.74;
-}
-.study-transfer-wake:nth-of-type(3) {animation-delay:calc(var(--transfer-lead) + 240ms);--wave-depth:.55;}
-.study-transfer-wake:nth-of-type(4) {animation-delay:calc(var(--transfer-lead) + 340ms);--wave-depth:.38;}
-@keyframes study-transfer-expand {
-  0% {transform:scale(.012);opacity:0;}
-  13% {opacity:var(--wave-depth,.92);}
-  73% {opacity:var(--wave-depth,.92);}
-  100% {transform:scale(var(--transfer-wave-end,1.18));opacity:0;}
-}
-.study-transfer-flow {
-  width:clamp(235px,67vw,1020px);height:clamp(54px,16vh,170px);
-  border-radius:50%;
-  background:
-    radial-gradient(ellipse 45% 18% at 54% 38%,rgb(var(--transfer-glow) / .25),transparent 100%),
-    radial-gradient(ellipse 47% 30% at 51% 61%,rgb(var(--transfer-glow) / .15),transparent 100%),
-    radial-gradient(ellipse 48% 49% at 55% 46%,rgb(var(--transfer-glow) / .12),transparent 100%);
-  animation:study-transfer-flow 1.03s cubic-bezier(.32,.05,.44,1) both;
-}
-.study-transfer-flow::before,.study-transfer-flow::after {
-  content:"";position:absolute;inset:26% 8% 33%;border-radius:50%;
-  border-top:2px solid rgb(var(--transfer-glow) / .43);
-  mask-image:linear-gradient(90deg,transparent 12%,#000 63%,transparent 97%);
-}
-.study-transfer-flow::after {inset:41% 16% 14% 3%;border-width:1px;transform:rotate(2deg);}
 .study-transfer-glint {
-  width:78px;height:78px;border-radius:50%;
-  background:radial-gradient(circle,rgb(var(--transfer-glow) / .27),transparent 68%);
-  animation:study-transfer-glint .36s ease-out .76s both;
-}
-.study-transfer-effect[data-direction=receive] {--transfer-glow:var(--transfer-water);}
-@keyframes study-transfer-flow {
-  0% {transform:translate(var(--transfer-from-x),var(--transfer-from-y)) rotate(var(--transfer-angle)) scale(.72,1.08);opacity:0;}
-  24% {opacity:.9;}
-  70% {opacity:.78;}
-  100% {transform:translate(0,0) rotate(var(--transfer-angle)) scale(.085,.22);opacity:0;}
+  display:block;position:absolute;left:var(--transfer-x);top:var(--transfer-y);
+  width:68px;height:68px;translate:-50% -50%;border-radius:50%;opacity:0;
+  background:radial-gradient(circle,rgb(128 128 128 / .22),transparent 68%);
+  animation:study-transfer-glint .33s ease-out both;
 }
 @keyframes study-transfer-glint {
   0%,100% {opacity:0;}
   40% {opacity:1;}
 }
 @media (prefers-reduced-motion:reduce) {
-  .study-transfer-effect .study-transfer-glint {animation:study-transfer-glint .33s ease-out both;}
-  .study-transfer-effect :is(.study-transfer-glass-wave,.study-transfer-wake,.study-transfer-flow) {animation:none;display:none;}
+  .study-transfer-liquid,.study-transfer-glass {display:none;}
 }

@@ -838,9 +838,12 @@
       if (subtitles) local.subtitles = subtitles;
       const firstProfile = window.androidBase ? await firstPhoneProfile(Boolean(local.state || journal?.baseline?.state)) : undefined;
       const shared = await profileSync.start({...journal?.baseline,...local},journal,entry => persistBrowserValue(journalKey,entry),firstProfile);
+      const feedback = window.androidBase && window.studyTransferFeedback;
+      const kinds = feedback?.profileKinds?.(local,shared,firstProfile && BUILTIN_LESSONS.length ? ['lesson'] : []);
       if(window.androidBase)shared.workspace=workspace;
       applySharedProfile(shared);
-      if (profileSync.available && shared.state && await persistImportRecovery(state) && firstProfile) await idbSet("phone-first-import-v1",null);
+      const sharedSaved = profileSync.available && shared.state && await persistImportRecovery(state);
+      if (sharedSaved && firstProfile) await idbSet("phone-first-import-v1",null);
       profileSync.activate(currentProfile());
       const removedImportCount = await removeAccidentalLesson13Import();
       if (removedImportCount) writeState();
@@ -877,6 +880,7 @@
       if (!workspace.ui) ui.wotdIndex = Math.floor(Math.random() * Math.max(1, getAllWords().length));
       render();
       finishInitialLoader();
+      if (sharedSaved && kinds?.length) feedback.receive(kinds);
       if (!window.androidNavigate) activateAvatar();
       if (removedImportCount) {
         showToast(`${removedImportCount} ta xato import yozuvi lug‘atdan olib tashlandi.`, "success");

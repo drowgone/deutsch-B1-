@@ -397,6 +397,7 @@ async function checkLink(){
     }
     paintLink(connected,network,pending);
     window.androidLinkStatus?.(connected);
+    if (window.androidBase && link?.paired) window.studyTransferFeedback?.videoReceipt(link.videoReceipt);
   }
 }
 document.addEventListener('DOMContentLoaded',checkLink);

@@ -174,7 +174,6 @@ const profileSync = (() => {
 
       if (!result.library || !result.revision || pending || flight || replacingProfile) return;
       const keys = Object.keys(result.library);
-      const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
       // An edit during the request wins locally and is merged before the next pull.
       if (keys.some(k => !same(checkpoint?.[k],state[k]) || !same(baseline.state?.[k],state[k]))) return;
       if (keys.some(k => !same(state[k],result.library[k]))) {
@@ -182,17 +181,18 @@ const profileSync = (() => {
         const contentChanged = keys.some(k => !['themeMode','studyStats'].includes(k) && !same(state[k],result.library[k]));
         // Replacing the lesson DOM would detach the playing iframe on rotation.
         if(contentChanged && document.querySelector('.lesson-video iframe'))return;
+        const feedback = window.androidBase && window.studyTransferFeedback;
+        const kinds = feedback?.profileKinds?.({state},{state:result.library});
         Object.assign(state,result.library);
         applyTheme();
         baseline = {...baseline,state:{...baseline.state,...jsonCopy(result.library)}};
         view = {...view,state:{...view.state,...jsonCopy(result.library)}};
-        persistImportRecovery(state);
-        saveJournal({baseline});
+        const saved = Promise.all([persistImportRecovery(state),saveJournal({baseline})]);
         if (state.activeTab==="dashboard") { studyStats.refresh(); refreshStudyChart(); }
         if (!contentChanged) { revision = result.revision; return; }
         reconcileLibrary(before);
         if (state.activeTab !== 'movie') render({keepScroll:true});
-        if (window.androidBase) showToast('Darslar va lug‘at yangilandi.');
+        if (kinds?.length && (await saved).every(Boolean)) feedback.receive(kinds);
       }
       revision = result.revision;
     } catch { /* Retry at the next poll. */ }

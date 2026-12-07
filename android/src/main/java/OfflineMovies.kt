@@ -2,7 +2,9 @@ package uz.deutschb1.mobile
 
 import java.io.*
 import java.net.HttpURLConnection
+import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.TimeUnit
 import org.json.*
 
@@ -15,6 +17,9 @@ internal class OfflineMovies(files: File, private val connect: (String,String,Ma
     private val local = Executors.newSingleThreadScheduledExecutor()
     private val download = Executors.newSingleThreadScheduledExecutor()
     @Volatile private var connected = false
+    private val transferEpoch = UUID.randomUUID().toString()
+    private val completedVideos = AtomicLong()
+    fun videoReceipt() = "$transferEpoch:${completedVideos.get()}"
     private fun rows(a: JSONArray) = (0 until a.length()).map { a.getJSONObject(it) }
     private fun saved() = if(catalog.exists()) rows(JSONArray(catalog.readText())) else emptyList()
     private fun folder(id:String):File {
@@ -68,27 +73,28 @@ internal class OfflineMovies(files: File, private val connect: (String,String,Ma
             }
         },0,4,TimeUnit.SECONDS)
     }
-    private fun fetch(path:String,dest:File,video:Boolean=false){
-        if(dest.isFile)return
+    private fun fetch(path:String,dest:File,video:Boolean=false):Boolean{
+        if(dest.isFile)return false
         dest.parentFile!!.mkdirs()
         val tmp=File(dest.path+".partial")
         val from=if(video)tmp.length() else 0L
         val c=connect(path,"GET",if(from>0)mapOf("range" to "bytes=$from-") else emptyMap())
         try {
             val code=c.responseCode
-            if(code==416){tmp.delete();return}
-            if(code!=200 && code!=206)return
+            if(code==416){tmp.delete();return false}
+            if(code!=200 && code!=206)return false
             val append=code==206
             val size=c.contentLengthLong
             if(append)check(c.getHeaderField("Content-Range")=="bytes $from-${from+size-1}/${from+size}")
-            if(size<=0)return
+            if(size<=0)return false
             if(video)File(dest.path+".size").writeText((size+if(append)from else 0L).toString())
-            if(root.usableSpace-size<512L*1024*1024)return
+            if(root.usableSpace-size<512L*1024*1024)return false
             FileOutputStream(tmp,append).use { out ->
                 check(c.inputStream.use { it.copyTo(out,262144) }==size)
                 out.fd.sync()
             }
             check(tmp.renameTo(dest))
+            return true
         }finally { c.disconnect() }
     }
     private fun sync(){
@@ -111,7 +117,11 @@ internal class OfflineMovies(files: File, private val connect: (String,String,Ma
                 runCatching { fetch("/media/$id/$name",File(dir,name)) }
             }
             val name=source(m)
-            if(name.isNotEmpty())runCatching { fetch("/media/$id/$name",File(dir,name),true) }
+            if(name.isNotEmpty())runCatching {
+                val recordingId = recording(m)
+                val localDraft = idPattern.matches(recordingId) && File(File(drafts,recordingId), "ready").isFile
+                if(fetch("/media/$id/$name",File(dir,name),true) && !localDraft) completedVideos.incrementAndGet()
+            }
         }
         // Retain removed copies during the server's seven-day trash window.
         val live=saved().map { it.getString("id") }.toSet()

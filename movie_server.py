@@ -577,7 +577,6 @@ class Handler(BaseHTTPRequestHandler):
                 or self.headers.get("Sec-Fetch-Site") not in (None, "none", "same-origin")
                 or self.headers.get("X-Deutsch-Profile") != "1"):
             return self.send_error(403)
-        outbound = False
         try:
             if self.command == "POST":
                 if self.headers.get_content_type() != "application/json":
@@ -626,12 +625,6 @@ class Handler(BaseHTTPRequestHandler):
                     profile = platform_profile.library(profile, query[8:])
                 elif query == "focus-timer":
                     profile = {"focusTimer": profile.get("workspace", {}).get("focusTimer")}
-                outbound = self.mobile and self.command == "GET" and (
-                    query == "first-phone-profile" or query == "phone-import" or
-                    query.startswith("phone-lesson=") or
-                    (query.startswith("library=") and bool(profile.get("library"))) or
-                    (not query and bool(profile.get("state")))
-                )
                 response = json.dumps(profile, ensure_ascii=False).encode()
         except (KeyError, TypeError, ValueError, RecursionError):
             return self.send_error(400)
@@ -646,8 +639,6 @@ class Handler(BaseHTTPRequestHandler):
         if body or self.command == "POST":
             try:
                 self.wfile.write(response)
-                if outbound:
-                    study_transfers.record("send")
             except (BrokenPipeError, ConnectionResetError):
                 pass
 

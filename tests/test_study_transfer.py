@@ -86,7 +86,7 @@ class StudyTransferTests(unittest.TestCase):
             self.assertEqual(status,200)
             self.assertEqual(data["library"]["customLessons"][0]["id"],13)
             downloaded = events(received["cursor"])
-            self.assertEqual(downloaded["directions"],["send"])
+            self.assertEqual(downloaded["directions"],[])
             received = downloaded
             call("desktop","POST","/api/study-profile",{"token":"desktop1","changes":[
                 {"path":["state","customWords"],"value":[{"id":"w1","de":"Wasser","uz":"suv"}]}]})
@@ -94,7 +94,7 @@ class StudyTransferTests(unittest.TestCase):
             status, data = call("mobile","GET","/api/study-profile?library=")
             self.assertEqual(data["library"]["customWords"][0]["de"],"Wasser")
             sent = events(received["cursor"])
-            self.assertEqual(sent["directions"],["send"])
+            self.assertEqual(sent["directions"],[])
             self.assertEqual(call("mobile","GET","/api/study-profile?library="+data["revision"])[1],
                              {"revision":data["revision"]})
             self.assertEqual(events(sent["cursor"])["directions"],[])

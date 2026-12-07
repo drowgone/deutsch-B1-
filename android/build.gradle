@@ -11,8 +11,8 @@ android {
     defaultConfig {
         minSdk 28
         targetSdk 34
-        versionCode 46
-        versionName "3.2.19"
+        versionCode 64
+        versionName "3.2.37"
     }
     def releaseKeyProps = [
         rootProject.file('keystore.properties'),
