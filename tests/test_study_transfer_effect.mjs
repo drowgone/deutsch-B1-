@@ -4,22 +4,28 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const src=readFileSync(new URL('../assets/study-transfer.js',import.meta.url),'utf8');
 
-function setup({mobile=false,reduced=false,busy=false,hidden=false}={}){
+function setup({mobile=false,reduced=false,busy=false,hidden=false,tucked=false,barVisible=true}={}){
   const timers=new Map(), recorded=[], requests=[], answers=[], notices=[];
   let id=0;
   const frames=new Map(), attrs=new Map(), cache=new Map();
+  let draws=0;
+  const context={setTransform(){},clearRect(){},beginPath(){},moveTo(){},quadraticCurveTo(){},closePath(){},stroke(){draws++;}};
+  const bottom={classList:{contains:k=>tucked&&k==='phone-tucked'},dataset:{}};
+  const phoneButton={getClientRects:()=>barVisible?[{}]:[],
+    getBoundingClientRect:()=>({top:785,left:1070,width:85,height:50})};
   const sty=()=>({setProperty(key,value){this[key]=value;},getPropertyValue(key){return this[key]||'';},
     getPropertyPriority(){return '';},removeProperty(key){delete this[key];}});
   const cards=[60,500,950].map(left=>({isConnected:true,style:sty(),
     getBoundingClientRect:()=>({left,top:330,right:left+180,bottom:450,width:180,height:120})
   }));
-  const create=()=>({children:[],dataset:{},attributes:{},style:sty(),
+  const create=(tag)=>({tag,children:[],dataset:{},attributes:{},style:sty(),getContext:()=>context,
     append(...nodes){this.children.push(...nodes);},setAttribute(key,value){this.attributes[key]=value;},remove(){this.removed=true;}});
-  const doc={hidden,querySelectorAll:()=>cards,addEventListener(k,f){attrs.set(k,f);},body:{append(el){recorded.push(el);}},
+  const doc={hidden,documentElement:{classList:{contains:()=>false}},querySelectorAll:()=>cards,
+    querySelector:sel=>sel==='#phone-tabs [data-link-indicator]'?phoneButton:null,addEventListener(k,f){attrs.set(k,f);},body:{append(el){recorded.push(el);}},
     getElementById:(id)=>id==='app-root'?{getAttribute:()=>busy?'true':'false'}:
-      {getBoundingClientRect:()=>({top:10,left:1000,width:36,height:36})},
+      id==='phone-tabs'?bottom:{getBoundingClientRect:()=>({top:10,left:1000,width:36,height:36})},
     createElement:create,createElementNS:create};
-  const window={androidBase:mobile?'http://127.0.0.1:12345':undefined};
+  const window={androidBase:mobile?'http://127.0.0.1:12345':undefined,devicePixelRatio:3};
   vm.runInNewContext(src,{
     window,location:{protocol:'http:',hostname:'127.0.0.1'},
     document:doc,innerWidth:1200,innerHeight:850,matchMedia:()=>({matches:reduced}),AbortSignal,
@@ -38,7 +44,7 @@ function setup({mobile=false,reduced=false,busy=false,hidden=false}={}){
   function frame(ms){const [key,f]=frames.entries().next().value;frames.delete(key);f(ms);}
   return {recorded,requests,answers,run,timers,cards,notices,frame,feedback:window.studyTransferFeedback,
     setHidden(value){doc.hidden=value;attrs.get('visibilitychange')?.();},
-    ready(){busy=false;}};
+    ready(){busy=false;},showBar(){barVisible=true;},get draws(){return draws;},bottom};
 }
 
 test('desktop renders organic glass for receiving and ignores sending',async()=>{
@@ -101,7 +107,7 @@ test('old server signals cannot make routine receives show a large wave',async()
 });
 
 test('Android animates downloaded content from Wi-Fi; receipt is announced once',async()=>{
-  const f=setup({mobile:true,busy:true,hidden:true});
+  const f=setup({mobile:true,busy:true,hidden:true,tucked:true,barVisible:false});
   const id='12345678-1234-1234-aabc-000000000001';
   f.feedback.videoReceipt(id+':0');
   f.feedback.videoReceipt(id+':1');
@@ -111,13 +117,23 @@ test('Android animates downloaded content from Wi-Fi; receipt is announced once'
   f.feedback.receive(kinds);
   assert.equal(f.recorded.length,0);
   f.setHidden(false);f.ready();
-  const readyWave = f.run(250);
+  await f.run(300);
+  assert.equal(f.recorded.length,0);
+  f.showBar();
+  const readyWave = f.run(300);
   await new Promise(setImmediate);
-  assert.equal(f.recorded[0].style['--transfer-x'],'1018px');
-  assert.equal(f.recorded[0].style['--transfer-y'],'28px');
+  assert.equal(f.recorded[0].style['--transfer-x'],'1112.5px');
+  assert.equal(f.recorded[0].style['--transfer-y'],'810px');
+  assert.equal(f.bottom.dataset.ecoWave,'');
+  assert.deepEqual(f.recorded[0].children.map(x=>x.tag),['canvas']);
+  assert.equal(f.recorded[0].children[0].width,1500);
+  f.frame(0);f.frame(150);
+  assert.ok(f.draws>0);
+  assert.ok(f.cards.every(card=>!card.style.filter));
   assert.deepEqual(f.notices,[]);
-  await f.run(2220);
+  await f.run(1360);
   await readyWave;
+  assert.equal(f.bottom.dataset.ecoWave,undefined);
   assert.deepEqual(f.notices,[{message:'Dars, video qo‘shildi.',type:'success',removed:true}]);
   assert.equal(f.requests.length,0);
 });

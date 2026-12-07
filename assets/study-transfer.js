@@ -207,9 +207,87 @@
     };
   }
 
+  // Android uses a single low-resolution transparent canvas: no backdrop sampling,
+  // SVG displacement, DOM animation, or card rasterization while the wave runs.
+  const PHONE_LIFE = 1360;
+  const PHONE_TIME = 1130;
+  function mobileLiquid(layer,x,y,radius) {
+    const w=innerWidth,h=innerHeight,pixels=Math.min(1.25,window.devicePixelRatio || 1);
+    const canvas=document.createElement('canvas');
+    canvas.className='study-transfer-lite';
+    canvas.width=Math.round(w*pixels);canvas.height=Math.round(h*pixels);
+    const ctx=canvas.getContext?.('2d');
+    if (!ctx) return () => {};
+    ctx.setTransform(pixels,0,0,pixels,0,0);
+    layer.append(canvas);
+    const dark=document.documentElement.classList.contains('dark');
+    const cardMask = typeof Path2D === 'function' ? new Path2D() : null;
+    if (cardMask) {
+      for(const card of document.querySelectorAll(cards)) {
+        const b=card.getBoundingClientRect();
+        if(b.width<85||b.height<45||b.right<0||b.left>w||b.bottom<0||b.top>h||
+          b.height>h*1.5)continue;
+        if(cardMask.roundRect)cardMask.roundRect(b.left,b.top,b.width,b.height,12);
+        else cardMask.rect(b.left,b.top,b.width,b.height);
+      }
+    }
+    const ax=new Float32Array(POINTS), ay=new Float32Array(POINTS);
+    let frame=0,start,last=-Infinity;
+    function path(t,phase) {
+      for(let i=0;i<POINTS;i++) {
+        const r=liquidRadius(angles[i],t,radius,phase);
+        ax[i]=x+cos[i]*r;ay[i]=y+sin[i]*r;
+      }
+      ctx.beginPath();
+      ctx.moveTo((ax[POINTS-1]+ax[0])*.5,(ay[POINTS-1]+ay[0])*.5);
+      for(let i=0;i<POINTS;i++) {
+        const j=(i+1)%POINTS;
+        ctx.quadraticCurveTo(ax[i],ay[i],(ax[i]+ax[j])*.5,(ay[i]+ay[j])*.5);
+      }
+      ctx.closePath();
+    }
+    function tick(now) {
+      start??=now;
+      if(now-last>=13) {
+        last=now;
+        const elapsed=now-start;
+        ctx.clearRect(0,0,w,h);
+        const behind=(elapsed-150)/PHONE_TIME;
+        if(behind>0 && behind<1) {
+          path(behind,.88);
+          ctx.globalAlpha=.38*smooth(behind/.12)*(1-smooth((behind-.66)/.34));
+          ctx.lineWidth=1.05;ctx.strokeStyle=dark?'#fff':'#636363';ctx.stroke();
+        }
+        const t=elapsed/PHONE_TIME;
+        if(t>0&&t<1) {
+          const opacity=smooth(t/.095)*(1-smooth((t-.72)/.28));
+          path(t,0);
+          ctx.globalAlpha=.21*opacity;ctx.lineWidth=4;ctx.strokeStyle=dark?'#070707':'#3e3e3e';ctx.stroke();
+          ctx.globalAlpha=.64*opacity;ctx.lineWidth=1.3;ctx.strokeStyle='#fff';ctx.stroke();
+          if(cardMask) {
+            ctx.save();
+            ctx.clip(cardMask);
+            ctx.globalAlpha=.15*opacity;ctx.lineWidth=15;ctx.strokeStyle='#fff';ctx.stroke();
+            ctx.globalAlpha=.24*opacity;ctx.lineWidth=3;ctx.strokeStyle=dark?'#fff':'#777';ctx.stroke();
+            ctx.restore();
+          }
+        }
+      }
+      if(now-start<PHONE_LIFE)frame=requestAnimationFrame(tick);
+    }
+    frame=requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }
+
+  function phoneOrigin() {
+    return document.querySelector('#phone-tabs [data-link-indicator]');
+  }
+
   function paint() {
-    const button = document.getElementById('wifi-link');
+    const button = phone ? phoneOrigin() : document.getElementById('wifi-link');
     if (!button || document.hidden) return Promise.resolve();
+    const bar = phone ? document.getElementById('phone-tabs') : null;
+    if (bar?.classList.contains('phone-tucked')) bar.dataset.ecoWave = '';
     const {left,top,width,height} = button.getBoundingClientRect();
     const anchorX = width ? Math.max(6,Math.min(innerWidth-6,left+width/2)) : innerWidth * .83;
     const anchorY = height ? Math.max(6,Math.min(innerHeight-6,top+height/2)) : 48;
@@ -230,21 +308,23 @@
       const node = document.createElement('i');
       node.className = 'study-transfer-glint';
       layer.append(node);
-    } else endLiquid = liquidSurface(layer,anchorX,anchorY,radius);
+    } else endLiquid = phone ? mobileLiquid(layer,anchorX,anchorY,radius) : liquidSurface(layer,anchorX,anchorY,radius);
     document.body.append(layer);
     try { layer.showPopover?.(); } catch { layer.removeAttribute('popover'); }
     return new Promise(resolve => setTimeout(() => {
       endLiquid();
       layer.remove();
+      if (bar) delete bar.dataset.ecoWave;
       resolve();
-    },reduce ? 340 : WAVE_LIFE));
+    },reduce ? 340 : phone ? PHONE_LIFE : WAVE_LIFE));
   }
 
   async function play() {
     if (playing || document.hidden || !receivedKinds.size) return;
-    if (phone && document.getElementById('app-root')?.getAttribute('aria-busy') === 'true') {
+    if (phone && (document.getElementById('app-root')?.getAttribute('aria-busy') === 'true' ||
+        !phoneOrigin()?.getClientRects().length)) {
       clearTimeout(phoneReadyTimer);
-      phoneReadyTimer = setTimeout(play,250);
+      phoneReadyTimer = setTimeout(play,300);
       return;
     }
     playing = true;

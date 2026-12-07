@@ -16,10 +16,9 @@
   backdrop-filter:blur(1.8px) brightness(1.06) contrast(1.035);
 }
 .dark .study-transfer-glass {background:rgb(255 255 255 / .09);}
-[data-android-app] .study-transfer-glass {
-  -webkit-backdrop-filter:blur(1px) brightness(1.06);
-  backdrop-filter:blur(1px) brightness(1.06);
-}
+/* Keep the fixed source visible while an incoming ripple leaves the navigation bar. */
+#phone-tabs.phone-tucked[data-eco-wave] {transform:none!important;opacity:1!important;transition:none!important;}
+.study-transfer-lite {position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none;}
 .study-transfer-glint {
   display:block;position:absolute;left:var(--transfer-x);top:var(--transfer-y);
   width:68px;height:68px;translate:-50% -50%;border-radius:50%;opacity:0;
