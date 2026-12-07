@@ -60,7 +60,7 @@ class StudyTransferTests(unittest.TestCase):
                 return data
 
             initial = events()
-            self.assertEqual(initial["receivePolicy"],"content-v1")
+            self.assertEqual(initial["receivePolicy"],"content-v2")
             self.assertEqual(initial["directions"],[])
             self.assertEqual(call("mobile","GET","/api/study-transfer")[0],403)
             self.assertEqual(call("desktop","GET","/api/study-transfer",extra={"Origin":"https://foreign.test"})[0],403)
@@ -75,6 +75,7 @@ class StudyTransferTests(unittest.TestCase):
             self.assertEqual(call("mobile","POST","/api/study-profile",lesson)[0],200)
             received = events(initial["cursor"])
             self.assertEqual(received["directions"],["receive"])
+            self.assertEqual(received["received"],["lesson"])
             self.assertEqual(call("mobile","POST","/api/study-profile",update)[0],200)
             self.assertEqual(call("mobile","POST","/api/study-profile",{**lesson,"token":"same-value"})[0],200)
             self.assertEqual(call("mobile","HEAD","/api/study-profile")[0],200)
@@ -104,6 +105,7 @@ class StudyTransferTests(unittest.TestCase):
             self.assertEqual(call("mobile","POST","/api/study-profile",subtitle)[0],200)
             sub = events(sent["cursor"])
             self.assertEqual(sub["directions"],["receive"])
+            self.assertEqual(sub["received"],["subtitle"])
             with patch.multiple(platform,MOVIES=root,TV_DRAFTS=root / "drafts"), patch.object(platform,"save_tv_clip") as save:
                 meta = json.dumps({"ext":"webm","channel":"Test","cues":[]}).encode()
                 raw = meta + b"test video bytes"
@@ -115,6 +117,9 @@ class StudyTransferTests(unittest.TestCase):
                 self.assertEqual(call("mobile","POST",path+"/finish")[0],204)
                 video = events(sub["cursor"])
                 self.assertEqual(video["directions"],["receive"])
+                self.assertEqual(video["received"],["video"])
+                combined = events(sent["cursor"])
+                self.assertEqual(combined["received"],["subtitle","video"])
                 self.assertEqual(call("mobile","POST",path+"/finish")[0],204)
                 self.assertEqual(events(video["cursor"])["directions"],[])
                 save.assert_called_once()

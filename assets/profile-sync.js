@@ -192,7 +192,7 @@ const profileSync = (() => {
         if (!contentChanged) { revision = result.revision; return; }
         reconcileLibrary(before);
         if (state.activeTab !== 'movie') render({keepScroll:true});
-        showToast('Darslar va lug‘at yangilandi.');
+        if (window.androidBase) showToast('Darslar va lug‘at yangilandi.');
       }
       revision = result.revision;
     } catch { /* Retry at the next poll. */ }

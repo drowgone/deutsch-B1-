@@ -26,6 +26,7 @@ import html
 import threading
 import time
 import webbrowser
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from contextlib import closing
@@ -46,29 +47,34 @@ lock = threading.Lock()
 
 
 class StudyTransferSignals:
-    """Recent direction-only signals. Never expose profile data or pairing credentials."""
+    """Recent directions and content categories only, never names or profile data."""
+    CATEGORIES = frozenset({"lesson", "video", "subtitle", "vocabulary", "reading", "exercise"})
+
     def __init__(self):
         self._lock = threading.Lock()
         self._epoch = uuid.uuid4().hex[:12]
         self._sequence = 0
-        self._recent = {}
+        self._recent = deque(maxlen=128)
 
-    def record(self, direction):
+    def record(self, direction, kinds=()):
         with self._lock:
             self._sequence += 1
-            self._recent[direction] = (self._sequence, time.monotonic())
+            self._recent.append((self._sequence, time.monotonic(), direction,
+                                 self.CATEGORIES.intersection(kinds) if direction == "receive" else ()))
 
     def snapshot(self, cursor):
         with self._lock:
             marker = f"{self._epoch}:{self._sequence}"
+            results = {"cursor": marker, "directions": [], "receivePolicy": "content-v2", "received": []}
             if not re.fullmatch(re.escape(self._epoch) + r":[0-9]{1,16}", cursor or ""):
-                return {"cursor": marker, "directions": [], "receivePolicy": "content-v1"}
+                return results
             after = int(cursor.split(":")[1])
             cutoff = time.monotonic() - 5
-            directions = [direction for direction, (sequence, stamp) in
-                          sorted(self._recent.items(), key=lambda item: item[1][0])
-                          if sequence > after and stamp >= cutoff]
-            return {"cursor": marker, "directions": directions, "receivePolicy": "content-v1"}
+            recent = [(direction, kinds) for sequence, stamp, direction, kinds in self._recent
+                      if sequence > after and stamp >= cutoff]
+            results["directions"] = list(dict.fromkeys(direction for direction, _ in recent))
+            results["received"] = sorted({kind for _, kinds in recent for kind in kinds})
+            return results
 
 
 study_transfers = StudyTransferSignals()
@@ -465,7 +471,7 @@ def finish_draft(folder):
         save_tv_clip(work / "input", work, channel, ext, cues, stamp, folder.name)
     if folder.parent == TV_DRAFTS / "mobile":
         folder.with_suffix(".saved").touch()
-        study_transfers.record("receive")
+        study_transfers.record("receive", ("video",))
     shutil.rmtree(folder)
 
 
@@ -585,7 +591,7 @@ class Handler(BaseHTTPRequestHandler):
                 payload = json.loads(raw.decode("utf-8"), object_pairs_hook=platform_profile.checked_json_object)
                 received_content = platform_profile.apply_profile(payload, mobile=self.mobile)
                 if self.mobile and received_content:
-                    study_transfers.record("receive")
+                    study_transfers.record("receive", received_content)
                 response = b'{"saved":true}'
             else:
                 profile = platform_profile.load_profile()

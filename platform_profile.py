@@ -236,27 +236,32 @@ def wave_content(profile, paths):
     return result
 
 
-def has_wave_content(before, after):
+def wave_kinds(before, after):
+    kinds = set()
+    category = {"customLessons": "lesson", "customReadingTexts": "reading",
+                "customGoetheTasks": "exercise", "customWords": "vocabulary"}
     for kind, rows in after.items():
         if kind == "subtitles":
-            previous = before.get(kind, {})
-            if any(isinstance(row, dict) and isinstance(row.get("text"), str) and row["text"]
-                   and row["text"] != (previous.get(key) or {}).get("text")
-                   for key, row in rows.items() if isinstance(previous.get(key, {}), dict)):
-                return True
+            def text(row):
+                return row.get("text") if isinstance(row, dict) else None
+            if any(isinstance(text(row), str) and text(row)
+                   and text(row) != text(before.get(kind, {}).get(key))
+                   for key, row in rows.items()):
+                kinds.add("subtitle")
             continue
         previous = keyed(before.get(kind, []))
         updated = (row for key, row in keyed(rows).items() if isinstance(row, dict) and previous.get(key) != row)
         if kind != "customWords":
             if next(updated, None) is not None:
-                return True
+                kinds.add(category[kind])
         else:
             size = 0
             for row in updated:
                 size += len(json.dumps(row, ensure_ascii=False).encode())
                 if size >= WAVE_WORD_BYTES:
-                    return True
-    return False
+                    kinds.add(category[kind])
+                    break
+    return kinds
 
 
 def apply_profile(payload, *, mobile=False):
@@ -295,7 +300,7 @@ def apply_profile(payload, *, mobile=False):
                 parent[key] = value
         if track and isinstance(profile.get("state", {}).get("customLessons"), list):
             profile["state"]["customLessons"] = unique_lessons(profile["state"]["customLessons"], previous)
-        received_content = bool(wave_paths and has_wave_content(before_wave, wave_content(profile, wave_paths)))
+        received_content = wave_kinds(before_wave, wave_content(profile, wave_paths)) if wave_paths else set()
         encoded = json.dumps(profile, ensure_ascii=False, allow_nan=False)
         db.execute("INSERT OR REPLACE INTO profile (id, data) VALUES (1, ?)", (encoded,))
         db.execute("INSERT INTO applied (token) VALUES (?)", (token,))

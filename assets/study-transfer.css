@@ -24,35 +24,26 @@
 }
 .study-transfer-glass-wave {
   background:radial-gradient(circle closest-side,
-    transparent 72%,rgb(var(--transfer-water) / .10) 80%,transparent 85%,
-    rgb(var(--transfer-crest) / .30) 89%,rgb(var(--transfer-crest) / .60) 90%,
-    rgb(var(--transfer-water) / .22) 91.5%,transparent 99%);
-  mask-image:radial-gradient(circle closest-side,transparent 75%,#000 84%,#000 92%,transparent 99%);
+    transparent 61%,rgb(var(--transfer-water) / .08) 72%,transparent 79%,
+    rgb(var(--transfer-crest) / .33) 85%,rgb(var(--transfer-crest) / .61) 88%,
+    rgb(var(--transfer-water) / .27) 91%,transparent 100%);
+  mask-image:radial-gradient(circle closest-side,transparent 61%,#000 77%,#000 93%,transparent 100%);
   backdrop-filter:blur(3px) saturate(1.22) brightness(1.10);
 }
 .study-transfer-wake {
   background:radial-gradient(circle closest-side,
-    transparent 83%,rgb(var(--transfer-water) / .12) 88%,
-    rgb(var(--transfer-crest) / .42) 89%,rgb(var(--transfer-water) / .18) 90%,transparent 95%);
+    transparent 72%,rgb(var(--transfer-water) / .08) 80%,
+    rgb(var(--transfer-crest) / .42) 87%,rgb(var(--transfer-water) / .20) 91%,transparent 99%);
   animation-delay:calc(var(--transfer-lead) + 135ms);
+  --wave-depth:.74;
 }
-.study-transfer-wake:nth-of-type(4) {animation-delay:calc(var(--transfer-lead) + 250ms);--wave-depth:.43;}
-.study-transfer-drop {
-  width:12px;height:16px;border-radius:64% 64% 64% 64% / 76% 76% 40% 40%;
-  background:radial-gradient(circle at 32% 32%,rgb(var(--transfer-crest) / .9),rgb(var(--transfer-water) / .62) 74%);
-  animation:study-transfer-drop .25s cubic-bezier(.28,.04,.82,.53) both;
-}
-@keyframes study-transfer-drop {
-  0% {transform:translateY(-52px) scale(.75,1.2);opacity:0;}
-  30% {opacity:.8;}
-  82% {transform:translateY(0) scale(.78,1.12);opacity:.9;}
-  100% {transform:scale(1.7,.24);opacity:0;}
-}
+.study-transfer-wake:nth-of-type(3) {animation-delay:calc(var(--transfer-lead) + 240ms);--wave-depth:.55;}
+.study-transfer-wake:nth-of-type(4) {animation-delay:calc(var(--transfer-lead) + 340ms);--wave-depth:.38;}
 @keyframes study-transfer-expand {
-  0% {transform:scale(.035);opacity:0;}
+  0% {transform:scale(.012);opacity:0;}
   13% {opacity:var(--wave-depth,.92);}
   73% {opacity:var(--wave-depth,.92);}
-  100% {transform:scale(1.155);opacity:0;}
+  100% {transform:scale(var(--transfer-wave-end,1.18));opacity:0;}
 }
 .study-transfer-flow {
   width:clamp(235px,67vw,1020px);height:clamp(54px,16vh,170px);
@@ -87,5 +78,5 @@
 }
 @media (prefers-reduced-motion:reduce) {
   .study-transfer-effect .study-transfer-glint {animation:study-transfer-glint .33s ease-out both;}
-  .study-transfer-effect :is(.study-transfer-drop,.study-transfer-glass-wave,.study-transfer-wake,.study-transfer-flow) {animation:none;display:none;}
+  .study-transfer-effect :is(.study-transfer-glass-wave,.study-transfer-wake,.study-transfer-flow) {animation:none;display:none;}
 }

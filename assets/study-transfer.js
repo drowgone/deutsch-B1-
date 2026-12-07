@@ -3,6 +3,10 @@
   if (window.androidBase || location.protocol !== 'http:' ||
       !['localhost','127.0.0.1'].includes(location.hostname)) return;
   const pending = new Set();
+  const receivedKinds = new Set();
+  const labels = {lesson:'Dars',video:'Video',subtitle:'Subtitr',reading:'O‘qish matni',
+    exercise:'Mashq',vocabulary:'Lug‘at'};
+  let activeKinds = null, playingVisibility = -1;
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let cursor = '', timer = 0, inFlight = false, playing = false, activeDirection = '', visibility = 0;
 
@@ -11,8 +15,9 @@
     '.lesson-video', '.pomodoro-island', '.study-footer .footer-grid > *',
     'div.rounded-2xl', 'section.rounded-2xl', 'article.rounded-2xl'
   ].map(selector => selector.startsWith('.study-footer') ? selector : '#app-root ' + selector).join(',');
-  const WAVE_LEAD = 180;
-  const WAVE_TIME = 1320;
+  const WAVE_LEAD = 30;
+  const WAVE_TIME = 1650;
+  const WAVE_END = 1.18;
 
   function waveCards(x,y,radius) {
     const visible = [];
@@ -26,7 +31,7 @@
     }
     return visible.map(([card,dx,dy]) => {
       const d = Math.hypot(dx,dy);
-      const arrival = WAVE_LEAD + WAVE_TIME * Math.max(0,Math.min(.98,(d/radius/.89-.035)/1.12));
+      const arrival = WAVE_LEAD + WAVE_TIME * Math.max(0,Math.min(.98,(d/radius/.87-.012)/(WAVE_END-.012)));
       const ux = d ? dx/d : 0, uy = d ? dy/d : 1;
       return card.animate([
         {transform:'none',offset:0},
@@ -42,10 +47,10 @@
     if (!button || document.hidden) return Promise.resolve();
     const {left,top,width,height} = button.getBoundingClientRect();
     const incoming = direction === 'receive';
-    const anchorX = incoming ? innerWidth * .52 : width ? left + width / 2 : innerWidth * .83;
-    const anchorY = incoming ? innerHeight * .2 : height ? top + height / 2 : 48;
+    const anchorX = width ? Math.max(6,Math.min(innerWidth-6,left+width/2)) : innerWidth * .83;
+    const anchorY = height ? Math.max(6,Math.min(innerHeight-6,top+height/2)) : 48;
     const radius = Math.hypot(Math.max(anchorX,innerWidth-anchorX),
-      Math.max(anchorY,innerHeight-anchorY)) * 1.04;
+      Math.max(anchorY,innerHeight-anchorY)) * 1.22;
     const reduce = reducedMotion.matches;
     const startX = innerWidth * .38 - anchorX;
     const startY = innerHeight * .62 - anchorY;
@@ -63,8 +68,9 @@
     layer.style.setProperty('--transfer-diameter',radius*2+'px');
     layer.style.setProperty('--transfer-lead',WAVE_LEAD+'ms');
     layer.style.setProperty('--transfer-wave-time',WAVE_TIME+'ms');
+    layer.style.setProperty('--transfer-wave-end',WAVE_END);
     const patches = reduce ? ['glint'] :
-      incoming ? ['drop','glass-wave','wake','wake'] : ['flow','glint'];
+      incoming ? ['glass-wave','wake','wake','wake'] : ['flow','glint'];
     for (const patch of patches) {
       const part = document.createElement('i');
       part.className = 'study-transfer-'+patch;
@@ -77,7 +83,7 @@
       for (const animation of animations) animation.cancel();
       layer.remove();
       resolve();
-    },reduce ? 340 : incoming ? 2050 : 1150));
+    },reduce ? 340 : incoming ? 2220 : 1150));
   }
 
   async function play() {
@@ -88,10 +94,21 @@
         const direction = pending.values().next().value;
         pending.delete(direction);
         activeDirection = direction;
+        playingVisibility = visibility;
+        if (direction === 'receive') {
+          activeKinds = new Set(receivedKinds);
+          receivedKinds.clear();
+        }
         await paint(direction);
+        if (direction === 'receive' && playingVisibility === visibility && !document.hidden) {
+          const names = Object.keys(labels).filter(kind => activeKinds.has(kind)).map(kind => labels[kind]);
+          const title = names.length ? names.map((name,index) => index ? name.toLowerCase() : name).join(', ') : 'Ma’lumot';
+          if (typeof showToast === 'function') showToast(title + ' qo‘shildi.', 'success');
+        }
+        activeKinds = null;
         activeDirection = '';
       }
-    } finally { activeDirection = ''; playing = false; }
+    } finally { activeDirection = ''; activeKinds = null; playing = false; }
   }
 
   function schedule(delay) {
@@ -112,8 +129,16 @@
       if (typeof result.cursor !== 'string' || !Array.isArray(result.directions)) throw Error();
       cursor = result.cursor;
       for (const direction of result.directions) {
-        if ((direction === 'send' || (direction === 'receive' && result.receivePolicy === 'content-v1')) && direction !== activeDirection)
+        if (direction === 'receive' && ['content-v1','content-v2'].includes(result.receivePolicy)) {
+          const active = activeKinds && playingVisibility === visibility;
+          const target = active ? activeKinds : receivedKinds;
+          for (const kind of Array.isArray(result.received) ? result.received : []) {
+            if (Object.hasOwn(labels,kind)) target.add(kind);
+          }
+          if (!active) pending.add(direction);
+        } else if (direction === 'send' && direction !== activeDirection) {
           pending.add(direction);
+        }
       }
       play();
     } catch { interval = 3500; }
@@ -122,6 +147,7 @@
   document.addEventListener('visibilitychange',() => {
     visibility++;
     pending.clear();
+    receivedKinds.clear();
     cursor = '';
     schedule(0);
   });
