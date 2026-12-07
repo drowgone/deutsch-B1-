@@ -97,7 +97,7 @@ internal fun assemblePhoneClip(d:File,dir:File){
     check(temp.renameTo(video))
     val date=meta.optString("recordedAt").ifEmpty { java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss",Locale.US).format(java.util.Date(parts.first().lastModified())) }
     val m=JSONObject().put("id",d.name).put("recordingId",d.name).put("name","${meta.getString("channel")} - $date")
-        .put("status","indexed").put("direct",webm)
+        .put("status","indexed").put("direct",webm).put("sizeBytes",video.length())
     if(!webm)m.put("compatible","ready")
     val reader=MediaMetadataRetriever()
     try{

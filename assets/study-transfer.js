@@ -7,23 +7,58 @@
     exercise:'Mashq',vocabulary:'Lug‘at'};
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let cursor = '', timer = 0, inFlight = false, playing = false, visibility = 0;
-  let activeKinds = null, playingVisibility = -1, phoneReadyTimer = 0, lastReceipt;
+  let activeKinds = null, playingVisibility = -1, phoneReadyTimer = 0;
   const library = {customLessons:'lesson',customReadingTexts:'reading',
     customGoetheTasks:'exercise',customWords:'vocabulary'};
 
-  function profileKinds(before, after, extra = []) {
-    const kinds = new Set(extra);
-    for (const [key,kind] of Object.entries(library)) {
-      const next = after?.state?.[key];
-      if (!Array.isArray(next)) continue;
-      const previous = before?.state?.[key];
-      const known = new Map((Array.isArray(previous) ? previous : []).filter(Boolean)
-        .map(row => [String(row.id),JSON.stringify(row)]));
-      if (next.some(row => row && known.get(String(row.id)) !== JSON.stringify(row))) kinds.add(kind);
+  const LARGE_BYTES = 64*1024;
+  function newBytes(before,after,encode,budget) {
+    if (before === after || after === undefined || after === null || budget<=0) return 0;
+    if (typeof after === 'string') return Math.min(budget,encode.encode(after).length);
+    if (typeof after !== 'object') return Math.min(budget,String(after).length);
+    if (!before || typeof before !== 'object' || Array.isArray(before)!==Array.isArray(after))
+      return Math.min(budget,encode.encode(JSON.stringify(after)).length);
+    let bytes=0;
+    for(const key of Object.keys(after)) {
+      bytes+=newBytes(before[key],after[key],encode,budget-bytes);
+      if(bytes>=budget)break;
     }
-    if (after?.subtitles && Object.entries(after.subtitles).some(([id,row]) =>
-      row?.text && row.text !== before?.subtitles?.[id]?.text)) kinds.add('subtitle');
-    return [...kinds];
+    return bytes;
+  }
+
+  function largeProfileKinds(before,after) {
+    const encode=new TextEncoder();
+    const kinds=new Set();
+    let bytes=0;
+    const sections=Object.entries(library).map(([key,kind])=>[before?.state?.[key],after?.state?.[key],kind]);
+    sections.push([before?.baseLessons,after?.baseLessons,'lesson']);
+    for(const [oldRows,next,kind] of sections) {
+      if(!Array.isArray(next))continue;
+      const previous=new Map((Array.isArray(oldRows) ? oldRows : []).filter(Boolean).map(row=>[String(row.id),row]));
+      let category=0;
+      for(const row of next) {
+        if(!row)continue;
+        category+=newBytes(previous.get(String(row.id)),row,encode,LARGE_BYTES-category);
+        if(category>=LARGE_BYTES)break;
+      }
+      if(category){bytes+=category;kinds.add(kind);}
+    }
+    return bytes>=LARGE_BYTES ? [...kinds] : [];
+  }
+
+  function videoCheckpoint() {
+    try {
+      const status=JSON.parse(window.prompt('deutsch-android','{"action":"library"}')||'{}');
+      if(!status.paired || !status.wifi || typeof status.videoReceipt!=='string')return null;
+      const marker=/^([a-f0-9-]{36}):([0-9]+):([0-9]+)$/.exec(status.videoReceipt);
+      if(marker)return {epoch:marker[1],count:Number(marker[2]),bytes:Number(marker[3])};
+    } catch {}
+    return null;
+  }
+
+  function completedLargeVideo(before,after) {
+    return !!before && !!after && before.epoch===after.epoch &&
+      after.count>before.count && after.bytes-before.bytes>=LARGE_BYTES;
   }
 
   const cards = [
@@ -210,15 +245,9 @@
   }
 
   function phoneOrigin() {
-    const corner = [Math.max(0,innerWidth-12),Math.max(0,innerHeight-12)];
-    const bar = document.getElementById('phone-tabs');
-    // Do not unhide navigation merely to show a background sync effect.
-    if (!bar || bar.classList.contains('phone-tucked')) return corner;
-    const button = document.querySelector('#phone-tabs [data-link-indicator]');
-    if (!button?.getClientRects().length) return corner;
-    const {left,top,width,height} = button.getBoundingClientRect();
-    const x=left+width/2, y=top+height/2;
-    return width && height && x>=0 && x<=innerWidth && y>=0 && y<=innerHeight ? [x,y] : corner;
+    // Top centre of the safe area. No access to the camera is needed.
+    const inset=Number(window.androidStatusTop)||24;
+    return [innerWidth/2,Math.max(7,Math.min(30,inset*.48))];
   }
 
   const PHONE_TIME = 1240;
@@ -381,17 +410,13 @@
   }
 
   if (phone) {
-    try { lastReceipt = sessionStorage.getItem('deutsch-eco-video-receipt'); } catch {}
-    window.studyTransferFeedback = {
-      profileKinds, receive,
-      videoReceipt(receipt) {
-        if (typeof receipt !== 'string' || !/^[a-f0-9-]{36}:[0-9]+$/.test(receipt) || receipt === lastReceipt) return;
-        lastReceipt = receipt;
-        try { sessionStorage.setItem('deutsch-eco-video-receipt',receipt); } catch {}
-        if (!receipt.endsWith(':0')) receive(['video']);
+    window.studyTransferFeedback = {largeProfileKinds,videoCheckpoint,completedLargeVideo,
+      afterPull(kinds) {
+        if (document.hidden || !Array.isArray(kinds)) return;
+        const eligible=kinds.filter(kind=>Object.hasOwn(labels,kind));
+        if (eligible.length) receive(eligible);
       }
     };
-    document.addEventListener('visibilitychange',play);
     return;
   }
 

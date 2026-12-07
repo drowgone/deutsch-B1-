@@ -162,9 +162,79 @@ const profileSync = (() => {
     } catch {}
   }
 
-  let revision = "", polling = false;
+  let revision = "", polling = false, manual;
+  const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+  const pause = ms => new Promise(resolve => setTimeout(resolve,ms));
+
+  function refreshPhone() {
+    if (manual) return manual;
+    if (!window.androidBase || !ready || replacingProfile) return Promise.resolve({status:"busy"});
+    manual = (async () => {
+      const phoneStatus = action => JSON.parse(prompt("deutsch-android",JSON.stringify({action})) || "{}");
+      const link = phoneStatus("library");
+      if (!link.paired) return {status:"unpaired"};
+      if (!link.wifi) return {status:"offline"};
+      // Use the same authenticated, cache-free heartbeat as the Eco connection indicator.
+      const reachable = async () => (await probePhoneEco(2400)).connected;
+      if (!await reachable() || !phoneStatus("sync-profile").paired) return {status:"offline"};
+      const deadline = Date.now()+15000;
+      let delay = 250;
+      while (Date.now() < deadline && !replacingProfile) {
+        if (!polling) {
+          studyStats.flush();
+          update("state",state); // Include edits still waiting for the normal save timer.
+          if (!await flush()) return {status:"retry"};
+          const checkpoint = view.state;
+          if (!pending && !changesBetween(baseline,view).length &&
+              !changesBetween(checkpoint,state,["state"]).length) {
+            try {
+              // The phone relay returns 503 until its durable outbox is acknowledged.
+              const remote = await request({}, "?first-phone-profile");
+              if (!pending && !flight && !replacingProfile && checkpoint === view.state &&
+                  !changesBetween(checkpoint,state,["state"]).length) return applyPhoneSnapshot(remote);
+            } catch(error) {
+              if (error.status!==503) return {status:error.status===401||error.status===403?"unpaired":"retry"};
+            }
+          }
+        }
+        await pause(delay);
+        delay=Math.min(delay*2,1000);
+      }
+      return {status:await reachable()?"retry":"offline"};
+    })().catch(() => ({status:"retry"})).finally(() => {manual=undefined;});
+    return manual;
+  }
+
+  async function applyPhoneSnapshot(remote) {
+    if (!isRecord(remote) || !Array.isArray(remote.baseLessons)) return {status:"retry"};
+    const incoming = Object.fromEntries(Object.entries(remote.state || {}).filter(([key]) =>
+      key !== "activeTab" && Object.hasOwn(state,key)));
+    const baseChanged = !same(BUILTIN_LESSONS,remote.baseLessons);
+    const stateChanged = Object.keys(incoming).some(key => !same(state[key],incoming[key]));
+    if (!baseChanged && !stateChanged) return {status:"unchanged"};
+    const waveKinds = window.studyTransferFeedback?.largeProfileKinds(
+      {state,baseLessons:BUILTIN_LESSONS},{state:incoming,baseLessons:remote.baseLessons}) || [];
+    const before = new Set(getAllWords().map(w => w.id));
+    let baseSaved = true;
+    if (baseChanged) {
+      try { localStorage.setItem("phone-base-lessons-v1",JSON.stringify(remote.baseLessons)); }
+      catch { baseSaved = false; }
+      BUILTIN_LESSONS.length = 0;
+      for (const lesson of remote.baseLessons) BUILTIN_LESSONS.push(lesson);
+    }
+    Object.assign(state,incoming);
+    baseline = {...baseline,state:{...baseline.state,...jsonCopy(incoming)}};
+    view = {...view,state:{...view.state,...jsonCopy(incoming)}};
+    const saved = Promise.all([persistImportRecovery(state),saveJournal({baseline})]);
+    rebuildFastSets();
+    applyTheme();
+    reconcileLibrary(before);
+    if (state.activeTab !== "movie") render({keepScroll:true});
+    const persisted = (await saved).every(Boolean);
+    return baseSaved && persisted ? {status:"updated",waveKinds} : {status:"storage"};
+  }
   async function libraryPoll() {
-    if (!ready || polling || document.hidden || replacingProfile) return;
+    if (!ready || polling || manual || document.hidden || replacingProfile) return;
     polling = true;
     try {
       studyStats.flush();
@@ -181,18 +251,16 @@ const profileSync = (() => {
         const contentChanged = keys.some(k => !['themeMode','studyStats'].includes(k) && !same(state[k],result.library[k]));
         // Replacing the lesson DOM would detach the playing iframe on rotation.
         if(contentChanged && document.querySelector('.lesson-video iframe'))return;
-        const feedback = window.androidBase && window.studyTransferFeedback;
-        const kinds = feedback?.profileKinds?.({state},{state:result.library});
         Object.assign(state,result.library);
         applyTheme();
         baseline = {...baseline,state:{...baseline.state,...jsonCopy(result.library)}};
         view = {...view,state:{...view.state,...jsonCopy(result.library)}};
-        const saved = Promise.all([persistImportRecovery(state),saveJournal({baseline})]);
+        persistImportRecovery(state);
+        saveJournal({baseline});
         if (state.activeTab==="dashboard") { studyStats.refresh(); refreshStudyChart(); }
         if (!contentChanged) { revision = result.revision; return; }
         reconcileLibrary(before);
         if (state.activeTab !== 'movie') render({keepScroll:true});
-        if (kinds?.length && (await saved).every(Boolean)) feedback.receive(kinds);
       }
       revision = result.revision;
     } catch { /* Retry at the next poll. */ }
@@ -204,5 +272,5 @@ const profileSync = (() => {
     window.addEventListener("online",libraryPoll);
   }
   window.addEventListener("online",flush);
-  return {libraryPoll,available,start,activate,update,flush,snapshot,importProfile,refreshTimer};
+  return {libraryPoll,refreshPhone,available,start,activate,update,flush,snapshot,importProfile,refreshTimer};
 })();

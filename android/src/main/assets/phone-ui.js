@@ -139,6 +139,180 @@
     el.innerHTML=markup;
     return el;
   }
+  const pullThreshold=76, refreshGap=100, maxPullGap=128, refreshCloseMs=320;
+  function phonePullDistance(dx,dy){
+    if(dy<=8 || dy<=Math.abs(dx)*1.3)return 0;
+    const travel=(dy-8)*.72;
+    if(travel<=pullThreshold)return travel;
+    const slack=maxPullGap-pullThreshold;
+    return maxPullGap-slack*Math.exp(-(travel-pullThreshold)/slack);
+  }
+  function mountPhoneRefresh(root,header,studyNav,bottomNav){
+    const captions=document.getElementById('speech-captions');
+    const pageParts=[root,studyNav,bottomNav,captions].filter(Boolean);
+    const status=element('div','phone-pull-refresh',
+      '<div class="phone-refresh-reveal">'+
+      '<span class="phone-refresh-pulse" aria-hidden="true"><i></i><i></i><i></i></span>'+
+      '<span class="phone-refresh-offline" aria-hidden="true">'+icon('wifi-off')+'</span><strong></strong></div>');
+    status.setAttribute('role','status');
+    status.setAttribute('aria-atomic','true');
+    status.hidden=true;
+    document.body.append(status);
+    const label=status.querySelector('strong');
+    const viewport=document.scrollingElement;
+    const options={passive:true};
+    let gesture,working=false,frame=0,hide=0,settleFrame=0,dragging=false;
+    function movePage(px,drag=false){
+      const shift=reducePhoneMotion.matches ? 0 : px;
+      if(dragging!==drag) {
+        dragging=drag;
+        document.body.classList.toggle('phone-refresh-dragging',drag);
+      }
+      for(const part of pageParts){
+        if(shift>0) {
+          const base=part===captions && bottomNav?.classList.contains('phone-tucked') ? 'var(--tabs-height) + ' : '';
+          part.style.setProperty('translate',base ? '0 calc('+base+shift+'px)' : '0 '+shift+'px');
+        } else part.style.removeProperty('translate');
+      }
+    }
+    function settlePage(px,reveal){
+      cancelAnimationFrame(settleFrame);
+      if(dragging) {
+        // Commit the last painted finger position before arming the CSS transition.
+        dragging=false;
+        document.body.classList.toggle('phone-refresh-dragging',false);
+        settleFrame=requestAnimationFrame(()=>{
+          settleFrame=requestAnimationFrame(()=>{
+            settleFrame=0;
+            movePage(px);
+            status.style.setProperty('--phone-refresh-reveal',reveal+'px');
+          });
+        });
+      } else {
+        movePage(px);
+        status.style.setProperty('--phone-refresh-reveal',reveal+'px');
+      }
+    }
+    function anchorIndicator(){
+      status.style.setProperty('--phone-refresh-top',Math.round(header.getBoundingClientRect().bottom)+'px');
+    }
+    function paint(){
+      frame=0;
+      if(!gesture?.active || working)return;
+      const distance=gesture.distance;
+      status.hidden=false;
+      movePage(distance,true);
+      status.dataset.phase='pull';
+      status.style.setProperty('--phone-refresh-reveal',Math.min(30,-38+distance*.65)+'px');
+      const armed=distance>=pullThreshold, next=String(armed);
+      if(status.dataset.armed!==next) {
+        status.dataset.armed=next;
+        label.textContent=armed?'Yangilash uchun qo‘yib yuboring':'Yangilash uchun torting';
+      }
+    }
+    function finish(){
+      const ready=gesture?.distance>=pullThreshold;
+      gesture=undefined;
+      cancelAnimationFrame(frame);frame=0;
+      return ready;
+    }
+    function close(kinds=[]){
+      status.dataset.phase='closing';
+      settlePage(0,-34);
+      const closeMs=reducePhoneMotion.matches ? 0 : refreshCloseMs;
+      // A short touch can still be in the two-frame release handoff above.
+      const afterSettle=()=>{
+        if(settleFrame) { requestAnimationFrame(afterSettle); return; }
+        hide=setTimeout(()=>{
+          status.hidden=true;working=false;
+          if(kinds.length && !document.hidden) requestAnimationFrame(()=>{
+            if(!working && status.hidden && !document.hidden) window.studyTransferFeedback?.afterPull(kinds);
+          });
+        },closeMs);
+      };
+      afterSettle();
+    }
+    function clear(){
+      finish();
+      if(!working && !status.hidden){working=true;close();}
+    }
+    async function refresh(swiped=false){
+      if(working)return;
+      working=true;
+      clearTimeout(hide);
+      anchorIndicator();
+      status.hidden=false;
+      status.dataset.phase='loading';
+      settlePage(refreshGap,29);
+      label.textContent='Sinxronlanmoqda…';
+      const feedback=swiped ? window.studyTransferFeedback : null;
+      const checkpoint=feedback?.videoCheckpoint();
+      let outcome, kinds=[];
+      try {
+        const sync=profileSync.refreshPhone().then(result=>({result,
+          video:feedback?.completedLargeVideo(checkpoint,feedback.videoCheckpoint())}));
+        const [{result,video}]=await Promise.all([sync,new Promise(resolve=>setTimeout(resolve,600))]);
+        outcome=result.status;
+        if(feedback && (outcome==='updated'||outcome==='unchanged')) {
+          kinds=[...new Set([...(Array.isArray(result.waveKinds) ? result.waveKinds : []),...(video ? ['video'] : [])])];
+          if(video && outcome==='unchanged')outcome='updated';
+        }
+      } catch {}
+      const offline=outcome==='offline'||outcome==='unpaired';
+      const success=outcome==='updated'||outcome==='unchanged';
+      status.dataset.phase=offline?'offline':'result';
+      label.textContent=({
+        updated:'Darslar va ma’lumotlar yangilandi',
+        unchanged:'Yangi ma’lumot yo‘q',
+        unpaired:'Eco tizimi ulanmagan · QR kod bilan ulaning',
+        offline:'Eco tizimi ulanmagan',
+        busy:'Ilova tayyor bo‘lgach, yana urinib ko‘ring',
+        storage:'Yangilandi, lekin telefonga saqlanmadi'
+      })[outcome]||'Sinxronlanmadi. Ulanishni tekshirib, qayta urinib ko‘ring';
+      hide=setTimeout(()=>close(kinds),success?420:1250);
+    }
+    const atTop=()=>viewport && viewport.scrollTop<=1;
+    document.addEventListener('touchstart',e=>{
+      if(working || e.touches.length!==1 || !atTop() || !root.dataset.motionView ||
+          (!root.contains(e.target) && !studyNav?.contains(e.target)) ||
+          document.body.classList.contains('phone-typing') || document.querySelector('dialog[open]') ||
+          e.target.closest('input,textarea,select,[contenteditable],video,iframe,.phone-lesson-player,.movie-expanded'))return;
+      for(let node=e.target;node && node!==root;node=node.parentElement){
+        const style=getComputedStyle(node);
+        if((node.scrollHeight>node.clientHeight+1 && /auto|scroll/.test(style.overflowY)) ||
+           (node.scrollWidth>node.clientWidth+1 && /auto|scroll/.test(style.overflowX)))return;
+      }
+      const touch=e.touches[0];
+      anchorIndicator();
+      gesture={id:touch.identifier,x:touch.clientX,y:touch.clientY,distance:0,active:false,tab:root.dataset.motionView};
+    },options);
+    window.addEventListener('touchmove',e=>{
+      if(!gesture)return;
+      const touch=e.touches[0];
+      if(e.touches.length!==1 || touch.identifier!==gesture.id || !atTop() || root.dataset.motionView!==gesture.tab)return clear();
+      const dx=touch.clientX-gesture.x,dy=touch.clientY-gesture.y;
+      if(dy<-12 || (!gesture.active && Math.abs(dx)>18 && Math.abs(dx)>dy))return clear();
+      const distance=phonePullDistance(gesture.active?0:dx,dy);
+      if(!gesture.active && !distance)return;
+      gesture.active=true;
+      gesture.distance=distance;
+      // Suppress native overscroll only after locking to a real downward pull.
+      if(e.cancelable)e.preventDefault();
+      if(!frame)frame=requestAnimationFrame(paint);
+    },{passive:false});
+    window.addEventListener('touchcancel',()=>{if(gesture)clear();},options);
+    window.addEventListener('touchend',e=>{
+      if(!gesture)return;
+      if([...e.changedTouches].some(t=>t.identifier===gesture.id) && atTop() && root.dataset.motionView===gesture.tab && finish())refresh(true);
+      else clear();
+    },options);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden && gesture)clear();});
+    const shortcut=element('button','phone-refresh-shortcut','Sinxronlash');
+    shortcut.type='button';
+    shortcut.onclick=()=>refresh();
+    header.append(shortcut);
+  }
+
   function mountSpeechBar(){
     const panel=document.getElementById('speech-captions');
     const line=panel.querySelector('#caption-line'), pause=panel.querySelector('#caption-pause');
@@ -216,6 +390,7 @@
     });
     const root=document.getElementById('app-root');
     const scheduleEdgeFade=phoneScrollFade(root);
+    mountPhoneRefresh(root,top,sub,bottom);
     let lastTab, anchor=scrollY, tucked=false;
     function setBars(hidden, y=scrollY){
       anchor=y;

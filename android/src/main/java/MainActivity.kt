@@ -159,7 +159,7 @@ class MainActivity : Activity() {
                             .replace("script-src 'self';", "script-src 'self' 'nonce-$nonce';")
                             .replace("<script src=\"assets/initial-theme.js\"></script>",
                                 "<script nonce='$nonce'>document.documentElement.setAttribute('data-android-app','');document.documentElement.classList.toggle('dark',$bootDark);window.androidBase='${link.base}';window.androidNight=${systemDark()};window.androidStatusTop=$webStatusInset;window.androidNavigationBottom=$webNavigationInset</script>")
-                            .replace("</head>", "<script src='android.js?v=6'></script><script src='phone-ui.js?v=7'></script><script src='phone-player.js'></script><script src='phone-guide.js?v=1'></script><link rel='stylesheet' href='android.css?v=2'><link rel='stylesheet' href='phone-player.css'><link rel='stylesheet' href='phone-glass.css?v=12'><link rel='stylesheet' href='phone-guide.css?v=1'></head>")
+                            .replace("</head>", "<script src='android.js?v=6'></script><script src='phone-ui.js?v=14'></script><script src='phone-player.js'></script><script src='phone-guide.js?v=1'></script><link rel='stylesheet' href='android.css?v=2'><link rel='stylesheet' href='phone-player.css'><link rel='stylesheet' href='phone-glass.css?v=20'><link rel='stylesheet' href='phone-guide.css?v=1'></head>")
                         WebResourceResponse("text/html", "UTF-8", page.byteInputStream())
                     } else {
                         val mime = when (name.substringAfterLast('.')) {

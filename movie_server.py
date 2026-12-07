@@ -297,13 +297,43 @@ def trash_items():
             yield files[0], folder.stat().st_mtime + TRASH_LIFETIME
 
 
+@lru_cache(maxsize=256)
+def trash_duration(path, size, mtime_ns):
+    try:
+        result = subprocess.run([
+            "ffprobe", "-v", "error", "-protocol_whitelist", "file",
+            "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(path)
+        ], capture_output=True, text=True, timeout=2, check=True)
+        duration = float(result.stdout.strip())
+        return duration if math.isfinite(duration) and duration > 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def trash_catalog():
+    items = []
+    for file, end in trash_items():
+        if end <= time.time():
+            continue
+        try:
+            stat = file.stat()
+            label = movie_title(file, movie_key(file))
+        except OSError:
+            continue
+        items.append({"id": file.parent.name, "name": label, "expires": end,
+                      "sizeBytes": stat.st_size, "duration": trash_duration(file, stat.st_size, stat.st_mtime_ns)})
+    return sorted(items, key=lambda item: item["expires"], reverse=True)
+
+
 thumbnail_slots = threading.Semaphore(2)
 
 
 @lru_cache(maxsize=96)
 def movie_thumbnail(path, identity):
     with thumbnail_slots:
-        for position in ("1", "0"):
+        fallback = b""
+        # Opening slates are often fully black; prefer a representative later frame.
+        for position in ("35", "8", "1", "0"):
             result = subprocess.run([
                 "ffmpeg", "-nostdin", "-loglevel", "error", "-protocol_whitelist", "file",
                 "-ss", position, "-threads", "1", "-i", str(path), "-map", "0:v:0",
@@ -311,7 +341,12 @@ def movie_thumbnail(path, identity):
                 "-threads", "1", "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"
             ], capture_output=True, timeout=10)
             if result.returncode == 0 and result.stdout:
-                return result.stdout
+                if len(result.stdout) > len(fallback):
+                    fallback = result.stdout
+                if len(result.stdout) > 700:
+                    return result.stdout
+        if fallback:
+            return fallback
     raise ValueError("No video frame")
 
 
@@ -349,6 +384,7 @@ def watch():
                 continue
             try:
                 key = movie_key(path)
+                size_bytes = path.stat().st_size if key not in previous else None
             except OSError:
                 continue
             seen.add(key)
@@ -356,7 +392,8 @@ def watch():
             with lock:
                 sources[key] = path
                 if key not in catalog:
-                    catalog[key] = {"id": key, "name": movie_title(path, key), "status": "pending"}
+                    catalog[key] = {"id": key, "name": movie_title(path, key), "status": "pending",
+                                    "sizeBytes": size_bytes if size_bytes is not None else path.stat().st_size}
                     recording = recording_id(path, key)
                     if recording:
                         catalog[key]["recordingId"] = recording
@@ -947,14 +984,12 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         if path in {"/api/movies", "/api/movie-trash"}:
-            with lock:
-                if path == "/api/movie-trash":
-                    items = [{"id": f.parent.name, "name": movie_title(f, movie_key(f)), "expires": end}
-                             for f, end in trash_items() if end > time.time()]
-                    items.sort(key=lambda item: item["expires"], reverse=True)
-                else:
+            if path == "/api/movie-trash":
+                data = json.dumps(trash_catalog()).encode() if body else b"[]"
+            else:
+                with lock:
                     items = sorted(catalog.values(), key=lambda m: m["name"].casefold())
-                data = json.dumps(items).encode()
+                    data = json.dumps(items).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Cache-Control", "no-store")

@@ -539,3 +539,77 @@ html[data-android-app]:not(.dark) #app-loader .skeleton-box {
     background:Canvas;
   }
 }
+
+/* The indicator drops out from under the controls, directly on the page background. */
+html[data-android-app] {overscroll-behavior-y:none;}
+.phone-pull-refresh {
+  position:fixed;z-index:35;inset-block-start:var(--phone-refresh-top,calc(var(--phone-status-space,0px) + 60px));
+  inset-inline:0;height:100px;overflow:hidden;pointer-events:none;
+  color:var(--liquid-muted,var(--text-muted));text-align:center;
+}
+.phone-pull-refresh[hidden] {display:none;}
+.phone-refresh-reveal {
+  display:grid;justify-items:center;grid-template-rows:24px auto;gap:7px;
+  translate:0 var(--phone-refresh-reveal,-38px);
+  transition:translate .32s cubic-bezier(.23,.68,.30,1),opacity .26s ease;
+}
+.phone-pull-refresh[data-phase=pull] .phone-refresh-reveal {transition:none;}
+.phone-pull-refresh[data-phase=closing] .phone-refresh-reveal {opacity:0;}
+/* Small amber beads use the existing theme colors, with no plate or extra blur. */
+.phone-refresh-pulse {
+  display:inline-flex;align-items:center;gap:6px;height:24px;
+  color:var(--liquid-accent,#92400e);
+}
+.phone-refresh-pulse i {
+  width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.43;
+}
+.phone-refresh-pulse i:nth-child(2) {opacity:.68;}
+.phone-pull-refresh[data-phase=pull][data-armed=true] .phone-refresh-pulse i {opacity:1;}
+.phone-pull-refresh[data-phase=loading] .phone-refresh-pulse i {
+  animation:phone-refresh-wave .96s cubic-bezier(.35,.1,.35,1) infinite both;
+}
+.phone-pull-refresh[data-phase=loading] .phone-refresh-pulse i:nth-child(2) {animation-delay:-.80s;}
+.phone-pull-refresh[data-phase=loading] .phone-refresh-pulse i:nth-child(3) {animation-delay:-.64s;}
+.phone-refresh-pulse,.phone-refresh-offline {grid-area:1/1;}
+.phone-pull-refresh:is([data-phase=result],[data-phase=offline],[data-phase=closing]) .phone-refresh-pulse,
+.phone-pull-refresh:not([data-phase=offline]) .phone-refresh-offline {visibility:hidden;}
+.phone-refresh-offline {display:grid;place-items:center;color:var(--liquid-accent,#b45309);}
+.phone-refresh-offline svg {width:23px;height:23px;}
+.phone-refresh-reveal strong {grid-area:2/1;display:block;max-width:min(84vw,300px);font-size:12px;line-height:1.35;font-weight:650;}
+.phone-pull-refresh:is([data-phase=pull],[data-phase=loading]) strong {
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;
+}
+@keyframes phone-refresh-wave {
+  0%,66%,100% {transform:translateY(0) scale(.84);opacity:.42;}
+  31% {transform:translateY(-3px) scale(1.12);opacity:1;}
+}
+@media (prefers-reduced-motion:reduce) {
+  .phone-refresh-reveal {transition:none;}
+  .phone-pull-refresh[data-phase=loading] .phone-refresh-pulse i {animation:none;}
+}
+#phone-header .phone-refresh-shortcut:not(:focus) {
+  position:absolute;width:1px;height:1px;min-height:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;padding:0;
+}
+#phone-header .phone-refresh-shortcut:focus {
+  position:absolute;inset:4px 6px auto auto;width:auto;padding:0 12px;border-radius:10px;
+  background:var(--bg-card);color:var(--text-main);
+}
+
+/* Share the pull between study tabs, content and bottom controls, never the top panel. */
+:is(#app-root,#phone-study,#phone-tabs,#speech-captions) {
+  translate:none;
+  transition:translate .32s cubic-bezier(.23,.68,.30,1);
+}
+body:has(#phone-tabs.phone-tucked) #speech-captions {
+  translate:0 var(--tabs-height);
+}
+#phone-tabs {
+  transition:translate .32s cubic-bezier(.23,.68,.30,1),transform 320ms cubic-bezier(.22,.68,.25,1),opacity 245ms ease-out;
+}
+#phone-tabs.phone-tucked {
+  transition:translate .32s cubic-bezier(.23,.68,.30,1),transform 285ms cubic-bezier(.38,.04,.35,1),opacity 185ms ease-in 35ms;
+}
+body.phone-refresh-dragging :is(#app-root,#phone-study,#phone-tabs,#speech-captions) {transition:none;}
+@media (prefers-reduced-motion:reduce) {
+  :is(#app-root,#phone-study,#phone-tabs,#speech-captions),#phone-tabs.phone-tucked {transition:none;}
+}

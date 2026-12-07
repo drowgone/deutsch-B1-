@@ -315,8 +315,8 @@ body:has(.tv-console.movie-expanded) { overflow:hidden; }
 #movie-bin-list > div > div { flex:1 1 14rem; min-width:0; overflow-wrap:anywhere; }
 #movie-bin-list small { display:block; }
 
-.movie-head [hidden],.movie-purge-check[hidden],#movie-bin-list button[hidden] { display:none !important; }
-#movie-title-form { display:flex; flex:1; align-items:end; flex-wrap:wrap; gap:.4rem; }
+.movie-head [hidden],#movie-title-form[hidden],.movie-purge-check[hidden],#movie-bin-list button[hidden] { display:none !important; }
+#movie-title-form { display:flex; align-items:end; flex-wrap:wrap; gap:.4rem; margin:.65rem 0 .3rem; }
 #movie-title-form label { flex:1 1 13rem; font-size:.83rem; font-weight:600; }
 #movie-title-form input { display:block; width:100%; padding:.45rem .65rem; border:1px solid var(--border-color); border-radius:.5rem; background:var(--bg-card); color:var(--text-main); }
 .movie-trash-preview { position:relative; display:grid; place-items:center; width:5.25rem; aspect-ratio:16/9; overflow:hidden; border-radius:.45rem; background:#172033; color:#cbd5e1; }
@@ -330,7 +330,7 @@ body:has(.tv-console.movie-expanded) { overflow:hidden; }
 #film-options { margin-top:.35rem; padding:.25rem; max-height:min(19rem,45vh); overflow:auto; border:1px solid var(--border-color); border-radius:.75rem; background:var(--bg-card); }
 #film-options button { width:100%; display:flex; align-items:center; gap:.65rem; padding:.35rem .5rem; text-align:start; border:1px solid transparent; }
 #film-options .movie-trash-preview { width:4rem; flex:none; }
-#film-options button span:nth-child(2) { flex:1; overflow-wrap:anywhere; }
+
 #film-options button[aria-current=true] { background:var(--action-fill); color:var(--action-ink); border-color:#c48a27; font-weight:700; }
 #film-options button[aria-current=true]::after { content:"✓"; }
 #film-options button:focus-visible { outline:2px solid currentColor; outline-offset:-3px; }
@@ -504,3 +504,46 @@ body:has(.tv-console.movie-expanded) { overflow:hidden; }
   .tv-channel-list [data-holding]::after { content:""; position:absolute; inset:auto .5rem 2px; height:2px; background:var(--movie-gold); transform-origin:left; animation:tv-hold .4s linear both; }
   @keyframes tv-hold { from {transform:scaleX(0)} to {transform:scaleX(1)} }
 }
+/* Same readable film row in the picker and trash, with motion only for clipped names. */
+.film-option-info {display:grid;min-width:0;flex:1;gap:.18rem;align-content:center;}
+.film-ticker {display:block;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+.film-ticker-text {display:block;width:max-content;max-width:none;white-space:nowrap;}
+#film-current.film-ticker {flex:1;text-align:start;}
+.film-option-meta {display:flex;gap:.55rem;flex-wrap:wrap;font-size:.71rem;font-variant-numeric:tabular-nums;color:var(--text-muted);}
+.film-option-meta span {border-radius:.34rem;padding:.08rem .3rem;background:var(--bg-subtle,var(--bg-card));}
+#film-options button[aria-current=true] .film-option-meta {color:var(--action-ink);}
+#film-options > div,#movie-bin-list > div {
+  border:1px solid var(--border-color);border-radius:.65rem;margin:.25rem .14rem;padding:.26rem .34rem;
+}
+#film-options > div:has(button[aria-current=true]) {border-color:#c48a27;}
+#film-options button {border-radius:.48rem;min-width:0;}
+#movie-bin-list .film-option-info {grid-column:auto;}
+#movie-bin-list .film-expiry {white-space:normal;color:var(--text-muted);}
+.movie-trash-preview img[hidden] {display:none;}
+[data-android-app] :is(#film-panel,#movie-bin-panel) {padding:.65rem;}
+[data-android-app] :is(#film-options,#movie-bin-list) .movie-trash-preview {width:3.85rem;}
+[data-android-app] #film-options button {min-height:3.1rem;}
+@media (prefers-reduced-motion:no-preference) {
+  .film-ticker[data-overflow] .film-ticker-text {
+    animation:film-title-marquee var(--film-ticker-duration,7s) ease-in-out infinite;
+  }
+  @keyframes film-title-marquee {
+    0%,12%,100% {transform:translateX(0);}
+    57%,70% {transform:translateX(calc(-1 * var(--film-ticker-travel)));}
+  }
+}
+/* Only the list scrolls. Batch controls keep their own row above it. */
+.movie-card :is(#film-panel,#movie-bin-panel):popover-open {
+  display:flex;flex-direction:column;overflow:hidden;
+}
+:is(#film-panel,#movie-bin-panel) .film-batch-bar {
+  flex:none;position:relative;z-index:1;background:var(--bg-card);
+  border-bottom:1px solid var(--border-color);
+}
+#movie-bin-panel > p {flex:none;margin:.35rem .3rem;}
+#film-panel #film-options,#movie-bin-panel #movie-bin-list {
+  flex:1 1 auto;min-height:0;max-height:none;overflow:auto;overscroll-behavior:contain;
+  scrollbar-gutter:stable;overflow-anchor:none;
+}
+
+[data-android-app] #movie-title-form label {flex-basis:100%;}

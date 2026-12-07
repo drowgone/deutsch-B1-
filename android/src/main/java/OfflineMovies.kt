@@ -19,7 +19,8 @@ internal class OfflineMovies(files: File, private val connect: (String,String,Ma
     @Volatile private var connected = false
     private val transferEpoch = UUID.randomUUID().toString()
     private val completedVideos = AtomicLong()
-    fun videoReceipt() = "$transferEpoch:${completedVideos.get()}"
+    private val receivedVideoBytes = AtomicLong()
+    fun videoReceipt() = "$transferEpoch:" + completedVideos.get() + ":" + receivedVideoBytes.get()
     private fun rows(a: JSONArray) = (0 until a.length()).map { a.getJSONObject(it) }
     private fun saved() = if(catalog.exists()) rows(JSONArray(catalog.readText())) else emptyList()
     private fun folder(id:String):File {
@@ -73,7 +74,7 @@ internal class OfflineMovies(files: File, private val connect: (String,String,Ma
             }
         },0,4,TimeUnit.SECONDS)
     }
-    private fun fetch(path:String,dest:File,video:Boolean=false):Boolean{
+    private fun fetch(path:String,dest:File,video:Boolean=false,measure:Boolean=false):Boolean{
         if(dest.isFile)return false
         dest.parentFile!!.mkdirs()
         val tmp=File(dest.path+".partial")
@@ -90,7 +91,21 @@ internal class OfflineMovies(files: File, private val connect: (String,String,Ma
             if(video)File(dest.path+".size").writeText((size+if(append)from else 0L).toString())
             if(root.usableSpace-size<512L*1024*1024)return false
             FileOutputStream(tmp,append).use { out ->
-                check(c.inputStream.use { it.copyTo(out,262144) }==size)
+                val copied=c.inputStream.use { input ->
+                    if(!measure) input.copyTo(out,262144) else {
+                        val buffer=ByteArray(262144)
+                        var total=0L
+                        while(true) {
+                            val n=input.read(buffer)
+                            if(n<0)break
+                            out.write(buffer,0,n)
+                            total+=n
+                            receivedVideoBytes.addAndGet(n.toLong())
+                        }
+                        total
+                    }
+                }
+                check(copied==size)
                 out.fd.sync()
             }
             check(tmp.renameTo(dest))
@@ -120,7 +135,7 @@ internal class OfflineMovies(files: File, private val connect: (String,String,Ma
             if(name.isNotEmpty())runCatching {
                 val recordingId = recording(m)
                 val localDraft = idPattern.matches(recordingId) && File(File(drafts,recordingId), "ready").isFile
-                if(fetch("/media/$id/$name",File(dir,name),true) && !localDraft) completedVideos.incrementAndGet()
+                if(fetch("/media/$id/$name",File(dir,name),true,measure=!localDraft) && !localDraft) completedVideos.incrementAndGet()
             }
         }
         // Retain removed copies during the server's seven-day trash window.
@@ -141,6 +156,7 @@ internal class OfflineMovies(files: File, private val connect: (String,String,Ma
             if(name==null && draft!=null && File(folder(draft.name),"local.json").exists())continue
             pending.remove(recording(m))
             if(name!=null){
+                m.put("sizeBytes",File(dir,name).length())
                 m.put("direct",name=="original.mkv")
                 if(name=="video.mp4")m.put("compatible","ready")
                 if(!connected){

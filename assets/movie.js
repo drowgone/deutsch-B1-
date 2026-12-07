@@ -60,6 +60,16 @@ const moviePlayer = (() => {
     return [Math.floor(t / 3600), Math.floor(t / 60) % 60, t % 60]
       .slice(t < 3600 ? 1 : 0).map((n, i) => i ? String(n).padStart(2, '0') : n).join(':');
   }
+  function movieDetails(entry) {
+    const size = Number(entry.sizeBytes), duration = Number(entry.duration);
+    let sizeText = 'Hajm: —';
+    if (Number.isFinite(size) && size > 0) {
+      const [unit,divisor] = size >= 1e9 ? ['GB',1e9] : size >= 1e6 ? ['MB',1e6] :
+        size >= 1000 ? ['KB',1000] : ['B',1];
+      sizeText = (size/divisor).toLocaleString('uz-UZ',{maximumFractionDigits:1})+' '+unit;
+    }
+    return [sizeText, Number.isFinite(duration) && duration > 0 ? clock(duration) : 'Vaqt: —'];
+  }
   function readCues(text) {
     const timing = /^(?:(\d+):)?(\d{2}):(\d{2})[.,](\d{3})\s+-->\s+(?:(\d+):)?(\d{2}):(\d{2})[.,](\d{3})(?:\s|$)/m;
     const seconds = (h, m, s, ms) => Number(h || 0) * 3600 + Number(m) * 60 + Number(s) + Number(ms) / 1000;
@@ -277,16 +287,16 @@ const moviePlayer = (() => {
     root.innerHTML = `<section aria-label="Movie">
       <div class="movie-head">
         <div class="movie-pick"><span id="film-label">Film</span>
-        <button type="button" id="movie-list" aria-haspopup="dialog" aria-expanded="false" aria-controls="film-panel" aria-labelledby="film-label film-current" disabled><span id="film-current">Film tanlang</span><span aria-hidden="true">▾</span></button>
+        <button type="button" id="movie-list" aria-haspopup="dialog" aria-expanded="false" aria-controls="film-panel" aria-labelledby="film-label film-current" disabled><span id="film-current" class="film-ticker"><span class="film-ticker-text">Film tanlang</span></span><span aria-hidden="true">▾</span></button>
         <div id="film-panel" role="dialog" aria-label="Filmlar" class="film-popover" popover="manual">
           <div class="film-batch-bar"><label class="bin-select-all"><input type="checkbox" data-film-all aria-label="Barchasini tanlash" title="Barchasini tanlash"><strong>Filmlar</strong></label><small data-film-count aria-live="polite"></small><button type="button" data-move hidden aria-label="Tanlanganlarni savatga ko‘chirish" title="Tanlanganlarni savatga ko‘chirish">${icon('trash-2') || '×'}</button></div>
           <div id="film-options" role="group" aria-labelledby="film-label"></div></div></div>
-        <form id="movie-title-form" data-no-auto-read hidden><label>Film nomi<input name="title" required maxlength="200" autocomplete="off"></label>
-        <button type="submit">Saqlash</button><button type="button" data-cancel>Bekor qilish</button></form>
         <div class="movie-library-actions">
-        <button type="button" id="movie-rename" disabled title="Film nomini tahrirlash" aria-label="Film nomini tahrirlash">${icon('pencil')}</button>
+        <button type="button" id="movie-rename" aria-controls="movie-title-form" aria-expanded="false" disabled title="Film nomini tahrirlash" aria-label="Film nomini tahrirlash">${icon('pencil')}</button>
         <button type="button" id="movie-delete" disabled title="Tanlangan videoni o‘chirish" aria-label="Tanlangan videoni o‘chirish">${icon('trash-2')}</button>
         <button type="button" id="movie-bin" aria-controls="movie-bin-panel" aria-expanded="false">Savat</button></div></div>
+        <form id="movie-title-form" data-no-auto-read hidden><label>Film nomi<input name="title" required maxlength="200" autocomplete="off"></label>
+        <button type="submit">Saqlash</button><button type="button" data-cancel>Bekor qilish</button></form>
       <section id="movie-bin-panel" class="film-popover" popover="manual" aria-label="Video savati"><div class="film-batch-bar"><label class="bin-select-all"><input type="checkbox" data-bin-all disabled aria-label="Barchasini tanlash" title="Barchasini tanlash"><strong>Savat</strong></label><small data-bin-count aria-live="polite"></small>
         <button type="button" data-bin-restore hidden aria-label="Tanlanganlarni tiklash" title="Tanlanganlarni tiklash">${icon('rotate-ccw') || '↶'}</button><button type="button" data-bin-purge hidden aria-label="Tanlanganlarni butunlay o‘chirish" title="Tanlanganlarni butunlay o‘chirish">${icon('trash-2') || '×'}</button></div>
         <p>O‘chirilgan videolar 7 kun saqlanadi.</p><div id="movie-bin-list" aria-live="polite"></div></section>
@@ -912,25 +922,44 @@ const moviePlayer = (() => {
     function positionPanel(){
       if(!activePanel)return;
       const anchor=activePanel===picker?list:bin, rect=anchor.getBoundingClientRect();
-      const width=Math.min(innerWidth-16,activePanel===picker?Math.max(260,rect.width):430);
-      const above=rect.top-12, below=innerHeight-rect.bottom-12;
-      const upwards=below<220 && above>below;
-      Object.assign(activePanel.style,{width:width+'px',maxHeight:Math.max(80,upwards?above:below)+'px',
-        left:Math.max(8,Math.min(innerWidth-width-8,activePanel===picker?rect.left:rect.right-width))+'px',
-        top:upwards?'auto':(rect.bottom+5)+'px',bottom:upwards?(innerHeight-rect.top+5)+'px':'auto'});
+      if (window.androidBase) {
+        const width=Math.min(innerWidth-16,540), safe=Math.max(12,(Number(window.androidNavigationBottom)||0)+8);
+        const room=Math.max(100,innerHeight-safe-Math.max(10,(Number(window.androidStatusTop)||0)+8));
+        const below=innerHeight-rect.bottom-safe-5, anchored=below>innerHeight*.55;
+        const maxHeight=Math.max(100,Math.min(room,innerHeight*.72,anchored ? below : room));
+        Object.assign(activePanel.style,{width:width+'px',maxHeight:maxHeight+'px',
+          left:Math.round((innerWidth-width)/2)+'px',top:anchored?(rect.bottom+5)+'px':'auto',
+          bottom:anchored?'auto':safe+'px'});
+      } else {
+        const width=Math.min(innerWidth-16,activePanel===picker?Math.max(390,rect.width):470);
+        const above=rect.top-12, below=innerHeight-rect.bottom-12;
+        const upwards=below<220 && above>below;
+        Object.assign(activePanel.style,{width:width+'px',maxHeight:Math.max(80,upwards?above:below)+'px',
+          left:Math.max(8,Math.min(innerWidth-width-8,activePanel===picker?rect.left:rect.right-width))+'px',
+          top:upwards?'auto':(rect.bottom+5)+'px',bottom:upwards?(innerHeight-rect.top+5)+'px':'auto'});
+      }
+      scheduleFilmTickers();
     }
     function dismissPanel(){
       if(!activePanel)return;
       activePanel.hidePopover();
       (activePanel===picker?list:bin).setAttribute('aria-expanded','false');
       activePanel=null;
+      scheduleFilmTickers();
     }
     function showPanel(panel,anchor){
       dismissPanel(); activePanel=panel; positionPanel(); panel.showPopover();
       anchor.setAttribute('aria-expanded','true');
+      for (const img of panel.querySelectorAll('img[data-preview-retry]')) retryMoviePreview(img);
+      scheduleFilmTickers();
     }
-    window.addEventListener('resize',positionPanel,{signal:controller.signal});
-    window.addEventListener('scroll',positionPanel,{capture:true,passive:true,signal:controller.signal});
+    let panelFrame=0;
+    function schedulePanelPosition(event){
+      if(!activePanel || (event?.target instanceof Element && activePanel.contains(event.target)) || panelFrame)return;
+      panelFrame=requestAnimationFrame(()=>{panelFrame=0;positionPanel();});
+    }
+    window.addEventListener('resize',schedulePanelPosition,{signal:controller.signal});
+    window.addEventListener('scroll',schedulePanelPosition,{capture:true,passive:true,signal:controller.signal});
     document.addEventListener('pointerdown',e=>{
       if(activePanel && !activePanel.contains(e.target) && !(activePanel===picker?list:bin).contains(e.target))dismissPanel();
     },{capture:true,signal:controller.signal});
@@ -982,14 +1011,61 @@ const moviePlayer = (() => {
     move.onclick=()=>applyMovieAction([...marked],'remove');
     purge.onclick=()=>applyMovieAction([...markedTrash],'purge');
     restore.onclick=()=>applyMovieAction([...markedTrash],'restore');
+    function retryMoviePreview(image) {
+      delete image.dataset.previewRetry;
+      image.hidden=false;
+      image.src=image.dataset.previewSrc+'?retry='+Date.now();
+    }
+    function makeFilmLabel(text) {
+      const wrap=document.createElement('span'), name=document.createElement('span');
+      wrap.className='film-ticker';name.className='film-ticker-text';
+      wrap.title=text;name.textContent=text;wrap.append(name);
+      return wrap;
+    }
+    function makeFilmInfo(item) {
+      const info=document.createElement('span'), meta=document.createElement('small');
+      info.className='film-option-info';meta.className='film-option-meta';
+      for (const text of movieDetails(item)) {
+        const fact=document.createElement('span');fact.textContent=text;meta.append(fact);
+      }
+      info.append(makeFilmLabel(item.name),meta);
+      return info;
+    }
+    let tickerFrame=0,tickerScroll=0;
+    function scheduleFilmTickers() {
+      if(tickerFrame)return;
+      tickerFrame=requestAnimationFrame(()=>{
+        tickerFrame=0;
+        if(stopped)return;
+        const ticker=get('#film-current');
+        const entries=[ticker,...(activePanel ? activePanel.querySelectorAll('.film-ticker') : [])];
+        const view=activePanel?.getBoundingClientRect();
+        const measures=entries.map(node=>{
+          if(!node?.clientWidth || !node.firstElementChild)return [node,0];
+          const bounds=node===ticker ? null : node.getBoundingClientRect();
+          const visible=!bounds || (view && bounds.bottom>=view.top && bounds.top<=view.bottom);
+          return [node,visible ? Math.ceil(node.firstElementChild.scrollWidth-node.clientWidth) : 0];
+        });
+        for(const [node,distance] of measures) {
+          if(!node)continue;
+          if(distance>3) {
+            node.style.setProperty('--film-ticker-travel',distance+'px');
+            node.style.setProperty('--film-ticker-duration',Math.max(5.5,distance/30+3.5)+'s');
+            node.dataset.overflow='true';
+          } else delete node.dataset.overflow;
+        }
+      });
+    }
     function moviePreview(collection,id) {
       const preview = document.createElement('span'), image = new Image();
       preview.className = 'movie-trash-preview';
       preview.setAttribute('aria-hidden','true');
       preview.innerHTML = icon('film');
       image.alt=''; image.loading='lazy'; image.decoding='async';
-      image.onerror=()=>image.remove();
-      image.src=base+'/api/'+collection+'/'+id+'/thumbnail';
+      if(window.androidBase) image.crossOrigin='anonymous'; // The loopback relay requires the WebView Origin.
+      image.onerror=()=>{image.hidden=true;image.dataset.previewRetry='true';};
+      image.dataset.previewSrc=base+'/api/'+collection+'/'+id+'/thumbnail';
+      image.src=image.dataset.previewSrc;
       preview.append(image);
       return preview;
     }
@@ -1003,21 +1079,24 @@ const moviePlayer = (() => {
         if (request !== binRequest || stopped) return;
         trashIds=items.map(item=>item.id);
         for(const id of markedTrash)if(!items.some(item=>item.id===id))markedTrash.delete(id);
-        batchLabels();binList.replaceChildren();
+        batchLabels();
+        const top=binList.scrollTop;
+        binList.replaceChildren();
         if (!items.length) binList.textContent = 'Savat bo‘sh.';
         for (const item of items) {
-          const row = document.createElement('div'), info = document.createElement('div');
-          const title = document.createElement('strong'), expiry = document.createElement('small');
-          title.textContent = item.name;
+          const row = document.createElement('div'), info = makeFilmInfo(item);
+          const expiry = document.createElement('small');
           expiry.textContent = 'Saqlash muddati · '+new Date(item.expires*1000).toLocaleString('uz-UZ');
           const preview=moviePreview('movie-trash',item.id);
-          title.title=item.name;
-          info.append(title,expiry); const check=document.createElement('input');
+          expiry.className='film-expiry';
+          info.append(expiry); const check=document.createElement('input');
           check.type='checkbox';check.value=item.id;check.checked=markedTrash.has(item.id);check.setAttribute('aria-label',item.name+' — tanlash');
           check.onchange=()=>{if(check.checked)markedTrash.add(item.id);else markedTrash.delete(item.id);batchLabels();};
           row.append(check,preview,info);
           binList.append(row);
         }
+        binList.scrollTop=top;
+        scheduleFilmTickers();
       } catch { if (!stopped && request===binRequest){trashIds=[];markedTrash.clear();batchLabels();binList.textContent='Savatni yuklab bo‘lmadi.';} }
     }
     bin.onclick=()=>{
@@ -1027,16 +1106,17 @@ const moviePlayer = (() => {
     const editor=get('#movie-title-form'), titleInput=editor.elements.namedItem('title');
     const cancelTitle=editor.querySelector('[data-cancel]');
     let editingId='';
-    function closeEditor() {
-      editingId=''; editor.hidden=true; list.parentElement.hidden=false;
-      rename.hidden=remove.hidden=false; rename.focus();
+    function closeEditor(restoreFocus=true){
+      editingId='';editor.hidden=true;rename.setAttribute('aria-expanded','false');
+      if(restoreFocus)rename.focus({preventScroll:true});
     }
     rename.onclick=()=>{
+      if(editingId){closeEditor();return;}
       const selected=catalog.find(item=>item.id===list.value);
       if (!selected) return;
-      editingId=selected.id; titleInput.value=selected.name;
-      list.parentElement.hidden=rename.hidden=remove.hidden=true; editor.hidden=false;
-      titleInput.setCustomValidity(''); titleInput.focus(); titleInput.select();
+      editingId=selected.id;titleInput.value=selected.name;
+      rename.setAttribute('aria-expanded','true');editor.hidden=false;
+      titleInput.setCustomValidity('');titleInput.focus({preventScroll:true});titleInput.select();
     };
     cancelTitle.onclick=closeEditor;
     titleInput.oninput=()=>titleInput.setCustomValidity('');
@@ -1062,23 +1142,35 @@ const moviePlayer = (() => {
     };
     remove.onclick=()=>{if(list.value)applyMovieAction([list.value],'remove');};
     const options=get('#film-options'), current=get('#film-current');
+    const tickerResize = typeof ResizeObserver === 'function' ? new ResizeObserver(scheduleFilmTickers) : null;
+    tickerResize?.observe(current);
+    tickerResize?.observe(picker);
+    tickerResize?.observe(binPanel);
+    function scanTitlesAfterScroll(){
+      clearTimeout(tickerScroll);tickerScroll=setTimeout(scheduleFilmTickers,85);
+    }
+    options.addEventListener('scroll',scanTitlesAfterScroll,{passive:true,signal:controller.signal});
+    binList.addEventListener('scroll',scanTitlesAfterScroll,{passive:true,signal:controller.signal});
     let pickerSignature;
     function renderPicker() {
       const selected=catalog.find(item=>item.id===list.value);
-      current.textContent=selected?.name || 'Film tanlang';
-      const signature=JSON.stringify(catalog.map(item=>[item.id,item.name]));
+      const title=selected?.name || 'Film tanlang';
+      if(current.firstElementChild.textContent!==title)current.firstElementChild.textContent=title;
+      current.title=title;
+      const signature=JSON.stringify(catalog.map(item=>[item.id,item.name,item.sizeBytes,item.duration]));
       if(signature!==pickerSignature){
-        const focused=options.contains(document.activeElement) && document.activeElement.value;
+        const focus=options.contains(document.activeElement) ? document.activeElement : null;
+        const focused=focus?.value, selector=focus?.tagName==='INPUT'?'input':'button', top=options.scrollTop;
         pickerSignature=signature;
         options.replaceChildren(...catalog.map(item=>{
-          const row=document.createElement('button'), name=document.createElement('span');
+          const row=document.createElement('button');
           row.type='button'; row.value=item.id; const group=document.createElement('div'), check=document.createElement('input');
           check.type='checkbox'; check.value=item.id; check.setAttribute('aria-label',item.name+' — tanlash');
-          name.textContent=item.name;
-          row.append(moviePreview('movies',item.id),name);
+          row.append(moviePreview('movies',item.id),makeFilmInfo(item));
           group.append(check,row);return group;
         }));
-        if(focused) [...options.querySelectorAll('button')].find(row=>row.value===focused)?.focus();
+        options.scrollTop=top;
+        if(focused) [...options.querySelectorAll(selector)].find(row=>row.value===focused)?.focus({preventScroll:true});
       }
       for(const id of marked)if(!catalog.some(item=>item.id===id))marked.delete(id);
       for(const group of options.children){
@@ -1088,13 +1180,14 @@ const moviePlayer = (() => {
       }
       batchLabels();
       if(!selected)closePicker();
+      scheduleFilmTickers();
     }
     function closePicker() {
       if(activePanel===picker)dismissPanel();
     }
     function openPicker() {
       showPanel(picker,list);
-      options.querySelector('[aria-current="true"]')?.focus();
+      options.querySelector('[aria-current="true"]')?.focus({preventScroll:true});
     }
     options.onchange=e=>{
       if(!e.target.matches('input[type=checkbox]'))return;
@@ -1108,7 +1201,8 @@ const moviePlayer = (() => {
     options.onclick=e=>{
       const row=e.target.closest('button');
       if(!row)return;
-      list.value=row.value; renderPicker(); closePicker(); list.focus(); choose();
+      if(editingId && editingId!==row.value)closeEditor(false);
+      list.value=row.value; renderPicker(); closePicker(); list.focus({preventScroll:true}); choose();
     };
     options.onkeydown=e=>{
       const row=e.target.closest('button');
@@ -1153,6 +1247,7 @@ const moviePlayer = (() => {
     dispose = () => {
       captureBookmark = () => {};
       remember(); stopped = true; controller.abort(); clearTimeout(timer); clearTimeout(hideTimer);
+      tickerResize?.disconnect();cancelAnimationFrame(tickerFrame);cancelAnimationFrame(panelFrame);clearTimeout(tickerScroll);
       if (document.fullscreenElement === screen) document.exitFullscreen().catch(() => {});
       stopMedia(); dispose = () => {};
     };

@@ -363,6 +363,15 @@ function paintLink(connected, network, pending=false){
   });
   document.querySelectorAll('[data-link-description]').forEach(el=>el.textContent=label);
 }
+async function probePhoneEco(timeout=4500){
+  const started=performance.now();
+  try{
+    const response=await fetch(window.androidBase+'/api/movies',{
+      method:'HEAD',signal:AbortSignal.timeout(timeout),cache:'no-store'
+    });
+    return {connected:response.ok,ms:Math.round(performance.now()-started)};
+  }catch{return {connected:false};}
+}
 let checkingLink=false;
 async function checkLink(){
   if(document.hidden || checkingLink)return;
@@ -397,7 +406,6 @@ async function checkLink(){
     }
     paintLink(connected,network,pending);
     window.androidLinkStatus?.(connected);
-    if (window.androidBase && link?.paired) window.studyTransferFeedback?.videoReceipt(link.videoReceipt);
   }
 }
 document.addEventListener('DOMContentLoaded',checkLink);

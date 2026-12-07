@@ -31,7 +31,7 @@ function setup({mobile=false,reduced=false,busy=false,hidden=false,tucked=false,
     createElement:create,createElementNS:create};
   const window={androidBase:mobile?'http://127.0.0.1:12345':undefined,devicePixelRatio:3,prompt:(key,body)=>nativeMessages.push([key,JSON.parse(body).action])};
   vm.runInNewContext(src,{
-    window,location:{protocol:'http:',hostname:'127.0.0.1'},
+    window,TextEncoder,location:{protocol:'http:',hostname:'127.0.0.1'},
     document:doc,innerWidth:1200,innerHeight:850,matchMedia:()=>({matches:reduced}),AbortSignal,
     getComputedStyle:()=>({filter:'none'}),
     requestAnimationFrame(fn){frames.set(++id,fn);return id;},cancelAnimationFrame(id){frames.delete(id);},
@@ -110,65 +110,54 @@ test('old server signals cannot make routine receives show a large wave',async()
   assert.equal(f.recorded.length,0);
 });
 
-test('Android animates downloaded content from Wi-Fi; receipt is announced once',async()=>{
-  const f=setup({mobile:true,busy:true,hidden:true});
-  const id='12345678-1234-1234-aabc-000000000001';
-  f.feedback.videoReceipt(id+':0');
-  f.feedback.videoReceipt(id+':1');
-  f.feedback.videoReceipt(id+':1');
-  const kinds=f.feedback.profileKinds({state:{customLessons:[{id:1}]}},{state:{customLessons:[{id:2}]}});
-  assert.equal(kinds.join(','),'lesson');
-  f.feedback.receive(kinds);
+test('Android accepts a completed large pull at the top-centre camera',async()=>{
+  const f=setup({mobile:true,tucked:true});
+  const heavy={id:7,title:'Dars',summary:'ä'.repeat(33000)};
+  assert.equal(f.feedback.largeProfileKinds({state:{}},{state:{customLessons:[heavy]}}).join(','),'lesson');
   assert.equal(f.recorded.length,0);
-  f.setHidden(false);f.ready();
-  const readyWave = f.run(300);
-  await new Promise(setImmediate);
-  assert.equal(f.recorded[0].style['--transfer-x'],'1112.5px');
-  assert.equal(f.recorded[0].style['--transfer-y'],'810px');
+  f.feedback.afterPull(['lesson','video']);
+  assert.equal(f.recorded.length,1);
+  assert.equal(f.recorded[0].style['--transfer-x'],'600px');
+  assert.ok(Math.abs(parseFloat(f.recorded[0].style['--transfer-y'])-11.52)<.01);
+  assert.equal(f.bottom.dataset.ecoWave,undefined);
   const [veil]=f.recorded[0].children;
   assert.equal(veil.className,'study-transfer-veil');
-  assert.equal(veil.tag,'canvas');
-  assert.equal(f.recorded[0].children.length,1);
   assert.equal(veil.width,1440);
   f.frame(0);f.frame(250);
   assert.ok(f.fills.length>=4);
-  assert.ok(f.fills.every(fill=>fill.rule==='evenodd' && fill.alpha>=0 && fill.alpha<=.13));
   assert.equal(f.cardQueries,0);
-  assert.ok(f.cards.every(card=>!card.style.filter));
-  assert.equal(f.zoom.length,0);
   assert.deepEqual(f.nativeMessages,[['deutsch-android','eco-zoom']]);
-  assert.deepEqual(f.notices,[]);
   await f.run(1560);
-  await readyWave;
-  assert.equal(f.bottom.dataset.ecoWave,undefined);
   assert.deepEqual(f.notices,[{message:'Dars, video qo‘shildi.',type:'success',removed:true}]);
   assert.equal(f.requests.length,0);
 });
-test('Android does not treat theme/progress changes or deletes as downloads',()=>{
+
+test('unchanged large snapshots, edits with small deltas and theme changes stay quiet',()=>{
   const f=setup({mobile:true});
-  assert.equal(f.feedback.profileKinds({state:{customLessons:[{id:1}]}},
-    {state:{customLessons:[],themeMode:'dark',studyStats:{time:5}}}).length,0);
+  const lesson={id:1,summary:'x'.repeat(90000),title:'B1'};
+  const before={state:{customLessons:[lesson]}};
+  assert.equal(f.feedback.largeProfileKinds(before,structuredClone(before)).length,0);
+  assert.equal(f.feedback.largeProfileKinds(before,{state:{customLessons:[{...lesson,title:'B2'}]}}).length,0);
+  assert.equal(f.feedback.largeProfileKinds(before,{state:{customLessons:[],themeMode:'dark',studyStats:{time:5}}}).length,0);
+  f.feedback.afterPull([]);
+  assert.equal(f.recorded.length,0);
+});
+
+test('large video must complete and transfer enough bytes during this swipe',()=>{
+  const f=setup({mobile:true});
+  const a={epoch:'x',count:2,bytes:100000};
+  assert.equal(f.feedback.completedLargeVideo(a,{epoch:'x',count:2,bytes:230000}),false);
+  assert.equal(f.feedback.completedLargeVideo(a,{epoch:'x',count:3,bytes:100050}),false);
+  assert.equal(f.feedback.completedLargeVideo(a,{epoch:'new',count:3,bytes:230000}),false);
+  assert.equal(f.feedback.completedLargeVideo(a,{epoch:'x',count:3,bytes:230000}),true);
 });
 
 test('Android reduced motion does not zoom the page or touch cards',async()=>{
   const f=setup({mobile:true,reduced:true});
-  f.feedback.receive(['lesson']);
+  f.feedback.afterPull(['lesson']);
   assert.deepEqual(f.recorded[0].children.map(x=>x.className),['study-transfer-glint']);
   assert.equal(f.zoom.length,0);
   assert.equal(f.nativeMessages.length,0);
   assert.equal(f.cardQueries,0);
   await f.run(340);
-});
-
-test('Android starts at the bottom right without opening hidden navigation',async()=>{
-  for(const options of [{tucked:true,barVisible:true},{tucked:false,barVisible:false}]){
-    const f=setup({mobile:true,...options});
-    f.feedback.receive(['video']);
-    assert.equal(f.recorded.length,1);
-    assert.equal(f.recorded[0].style['--transfer-x'],'1188px');
-    assert.equal(f.recorded[0].style['--transfer-y'],'838px');
-    assert.equal(f.bottom.dataset.ecoWave,undefined);
-      await f.run(1560);
-    assert.equal(f.notices[0].message,'Video qo‘shildi.');
-  }
 });
