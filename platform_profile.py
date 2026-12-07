@@ -192,7 +192,14 @@ def validate_update(payload):
                 or not all(isinstance(k, str) and 0 < len(k) <= 1024 and k not in _UNSAFE_KEYS for k in path)
                 or path[0] not in SECTIONS):
             raise ValueError("Invalid profile path")
-        if len(path) == 1 and "value" in change and not isinstance(change["value"], dict):
+        if path[0] == "captions":
+            # This section is a scalar in caption-display.js, not an object.
+            if len(path) != 1 or any(
+                key in change and change[key] not in ("flow", "line", "word")
+                for key in ("before", "value")
+            ):
+                raise ValueError("Invalid caption mode")
+        elif len(path) == 1 and "value" in change and not isinstance(change["value"], dict):
             raise ValueError("Invalid profile section")
     # Bound work before SQLite or recursive merge, including nested 'before' objects.
     stack = [(iter((payload,)), 0)]

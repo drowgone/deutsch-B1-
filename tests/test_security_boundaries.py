@@ -49,6 +49,26 @@ class SecurityBoundaries(unittest.TestCase):
         with self.assertRaises(ValueError):
             profile.checked_json_object([("name",1),("name",2)])
 
+    def test_caption_preference_does_not_block_same_batch_lesson(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(profile, "DATABASE", Path(tmp)/"profile.sqlite"):
+            lesson = {"id": 27, "title": "Komparativ"}
+            profile.apply_profile({"token": "browser-retry", "changes": [
+                {"path": ["captions"], "value": "line"},
+                {"path": ["state", "customLessons"], "before": [], "value": [lesson]},
+            ]})
+            profile.apply_profile({"token": "phone-retry", "changes": [
+                {"path": ["captions"], "before": "line", "value": "word"}
+            ]}, mobile=True)
+            self.assertEqual(profile.load_profile()["captions"], "word")
+            self.assertEqual(profile.load_profile()["state"]["customLessons"], [lesson])
+        for change in (
+            {"path": ["captions"], "value": "unexpected"},
+            {"path": ["captions"], "value": {"mode": "line"}},
+            {"path": ["captions", "mode"], "value": "line"},
+        ):
+            with self.assertRaises(ValueError):
+                profile.validate_update({"token": "bad-mode", "changes": [change]})
+
     def test_mobile_profile_cannot_write_desktop_workspace(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(profile, "DATABASE", Path(tmp)/"profile.sqlite"):
             profile.apply_profile({"token":"desktop","changes":[

@@ -75,10 +75,21 @@ const profileSync = (() => {
     pending = journal?.pending;
     view = jsonCopy(local);
     let remote;
-    // A stale browser outbox must not hide a readable profile from the server.
-    const fallback = () => !window.androidBase && isRecord(remote?.state)
-      ? {...local,...remote}
-      : local;
+    // Show the readable server profile without overwriting edits we still owe it.
+    const fallback = () => {
+      if (!isRecord(remote?.state)) return local;
+      const result = jsonCopy({...local,...remote});
+      for (const {path,value} of changesBetween(baseline,local)) {
+        let target=result;
+        for (const key of path.slice(0,-1)) {
+          if (!isRecord(target[key])) target[key]={};
+          target=target[key];
+        }
+        if (value===undefined) delete target[path.at(-1)];
+        else target[path.at(-1)]=jsonCopy(value);
+      }
+      return result;
+    };
     try {
       if (firstProfile != null) remote = firstProfile;
       else {
