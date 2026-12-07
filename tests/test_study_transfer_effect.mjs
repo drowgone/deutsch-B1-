@@ -125,13 +125,21 @@ test('Android animates downloaded content from Wi-Fi; receipt is announced once'
   assert.equal(f.recorded[0].style['--transfer-x'],'1112.5px');
   assert.equal(f.recorded[0].style['--transfer-y'],'810px');
   assert.equal(f.bottom.dataset.ecoWave,'');
-  assert.deepEqual(f.recorded[0].children.map(x=>x.tag),['canvas']);
+  assert.deepEqual(f.recorded[0].children.map(x=>x.tag),['canvas','http://www.w3.org/2000/svg']);
   assert.equal(f.recorded[0].children[0].width,1500);
-  f.frame(0);f.frame(150);
+  let bent=false;
+  for(let t=0;t<=550;t+=16) {
+    f.frame(t);
+    const count=f.cards.filter(card=>card.style.filter).length;
+    assert.ok(count<=1);
+    bent ||= count===1;
+  }
   assert.ok(f.draws>0);
+  assert.ok(bent);
+  for(const t of [620,680,740,800]) f.frame(t);
   assert.ok(f.cards.every(card=>!card.style.filter));
   assert.deepEqual(f.notices,[]);
-  await f.run(1360);
+  await f.run(1740);
   await readyWave;
   assert.equal(f.bottom.dataset.ecoWave,undefined);
   assert.deepEqual(f.notices,[{message:'Dars, video qo‘shildi.',type:'success',removed:true}]);

@@ -136,14 +136,15 @@
     return () => {cancelAnimationFrame(frame);elastic.stop();};
   }
 
-  function elasticCards(defs,uid,x,y,radiusForCards) {
+  function elasticCards(defs,uid,x,y,radiusForCards,limited=false) {
     const visible = [];
     const nodes = new Set(document.querySelectorAll?.(cards) || []);
     for (const card of nodes) {
       const rect = card.getBoundingClientRect();
       if (rect.width < 85 || rect.height < 45 || rect.right < 0 || rect.bottom < 0 ||
           rect.left > innerWidth || rect.top > innerHeight || !card.style ||
-          rect.height > innerHeight*1.55 || rect.width*rect.height > innerWidth*innerHeight*1.2) continue;
+          rect.height > innerHeight*(limited ? .68 : 1.55) ||
+          rect.width*rect.height > innerWidth*innerHeight*(limited ? .55 : 1.2)) continue;
       // A child already bends with its visible ancestor; do not double the distortion.
       let nested = false;
       for (let parent=card.parentElement;parent;parent=parent.parentElement) {
@@ -184,33 +185,43 @@
       }
       e.engaged=false;
     }
+    function deform(e,crest,t) {
+      if(!e.engaged) {
+        const base=e.baseFilter;
+        e.previous=e.card.style.getPropertyValue('filter');
+        e.priority=e.card.style.getPropertyPriority('filter');
+        e.card.style.setProperty('filter',(base && base!=='none' ? base+' ' : '')+'url(#'+e.id+')');
+        e.applied=e.card.style.getPropertyValue('filter');
+        e.engaged=true;
+      }
+      e.offset.setAttribute('dx',(e.ux*crest).toFixed(1));
+      e.offset.setAttribute('dy',(e.uy*crest).toFixed(1));
+      e.bend.setAttribute('scale',((limited?14:17)*smooth(t/.12)*(1-smooth((t-.86)/.14))).toFixed(2));
+    }
     return {
       track(t) {
+        let best,bestCrest,bestScore=Infinity;
         for(const e of visible) {
           if(!e.card.isConnected)continue;
           const crest=liquidRadius(e.angle,clamp(t),radiusForCards,0)-e.distance;
-          if(t<=0 || t>=1 || Math.abs(crest)>e.reach+e.half+8) { release(e); continue; }
-          if(!e.engaged) {
-            const base=e.baseFilter;
-            e.previous=e.card.style.getPropertyValue('filter');
-            e.priority=e.card.style.getPropertyPriority('filter');
-            e.card.style.setProperty('filter',(base && base!=='none' ? base+' ' : '')+'url(#'+e.id+')');
-            e.applied=e.card.style.getPropertyValue('filter');
-            e.engaged=true;
-          }
-          e.offset.setAttribute('dx',(e.ux*crest).toFixed(1));
-          e.offset.setAttribute('dy',(e.uy*crest).toFixed(1));
-          e.bend.setAttribute('scale',(17*smooth(t/.12)*(1-smooth((t-.86)/.14))).toFixed(2));
+          if(t<=0 || t>=1 || Math.abs(crest)>e.reach+e.half+8) {release(e);continue;}
+          if(!limited) {deform(e,crest,t);continue;}
+          // Keep one stable optical surface instead of refiltering a stack of cards.
+          const score=Math.abs(crest)/(e.reach+e.half)-(e.engaged ? .34 : 0);
+          if(score<bestScore){best=e;bestCrest=crest;bestScore=score;}
+        }
+        if(limited) {
+          for(const e of visible) if(e!==best) release(e);
+          if(best)deform(best,bestCrest,t);
         }
       },
       stop(){for(const e of visible)release(e);}
     };
   }
 
-  // Android uses a single low-resolution transparent canvas: no backdrop sampling,
-  // SVG displacement, DOM animation, or card rasterization while the wave runs.
-  const PHONE_LIFE = 1360;
-  const PHONE_TIME = 1130;
+  // Draw the transparent surface cheaply; bend only the card meeting the front.
+  const PHONE_LIFE = 1740;
+  const PHONE_TIME = 1440;
   function mobileLiquid(layer,x,y,radius) {
     const w=innerWidth,h=innerHeight,pixels=Math.min(1.25,window.devicePixelRatio || 1);
     const canvas=document.createElement('canvas');
@@ -219,7 +230,10 @@
     const ctx=canvas.getContext?.('2d');
     if (!ctx) return () => {};
     ctx.setTransform(pixels,0,0,pixels,0,0);
-    layer.append(canvas);
+    const svg=svgNode('svg',{class:'study-transfer-mobile-defs',width:0,height:0});
+    const defs=svgNode('defs');svg.append(defs);
+    const elastic=elasticCards(defs,'eco-liquid-phone-'+(++surfaceId),x,y,radius,true);
+    layer.append(canvas,svg);
     const dark=document.documentElement.classList.contains('dark');
     const cardMask = typeof Path2D === 'function' ? new Path2D() : null;
     if (cardMask) {
@@ -232,7 +246,7 @@
       }
     }
     const ax=new Float32Array(POINTS), ay=new Float32Array(POINTS);
-    let frame=0,start,last=-Infinity;
+    let frame=0,start,last=-Infinity,previous,missed=0,optics=true;
     function path(t,phase) {
       for(let i=0;i<POINTS;i++) {
         const r=liquidRadius(angles[i],t,radius,phase);
@@ -248,22 +262,35 @@
     }
     function tick(now) {
       start??=now;
+      if(previous!=null && now-start>100) {
+        missed=now-previous>=38 ? missed+1 : Math.max(0,missed-.4);
+        if(optics && missed>=3){optics=false;elastic.stop();}
+      }
+      previous=now;
       if(now-last>=13) {
         last=now;
         const elapsed=now-start;
         ctx.clearRect(0,0,w,h);
-        const behind=(elapsed-150)/PHONE_TIME;
+        const t=elapsed/PHONE_TIME;
+        if(optics)elastic.track(t);
+        const echo=(elapsed-290)/PHONE_TIME;
+        if(echo>0 && echo<1) {
+          path(echo,1.53);
+          ctx.globalAlpha=.16*smooth(echo/.13)*(1-smooth((echo-.59)/.41));
+          ctx.lineWidth=.95;ctx.strokeStyle=dark?'#eee':'#6d6d6d';ctx.stroke();
+        }
+        const behind=(elapsed-135)/PHONE_TIME;
         if(behind>0 && behind<1) {
           path(behind,.88);
           ctx.globalAlpha=.38*smooth(behind/.12)*(1-smooth((behind-.66)/.34));
           ctx.lineWidth=1.05;ctx.strokeStyle=dark?'#fff':'#636363';ctx.stroke();
         }
-        const t=elapsed/PHONE_TIME;
         if(t>0&&t<1) {
           const opacity=smooth(t/.095)*(1-smooth((t-.72)/.28));
           path(t,0);
-          ctx.globalAlpha=.21*opacity;ctx.lineWidth=4;ctx.strokeStyle=dark?'#070707':'#3e3e3e';ctx.stroke();
-          ctx.globalAlpha=.64*opacity;ctx.lineWidth=1.3;ctx.strokeStyle='#fff';ctx.stroke();
+          ctx.globalAlpha=.12*opacity;ctx.lineWidth=12;ctx.strokeStyle=dark?'#fff':'#8b8b8b';ctx.stroke();
+          ctx.globalAlpha=.23*opacity;ctx.lineWidth=4;ctx.strokeStyle=dark?'#070707':'#3e3e3e';ctx.stroke();
+          ctx.globalAlpha=.76*opacity;ctx.lineWidth=1.3;ctx.strokeStyle='#fff';ctx.stroke();
           if(cardMask) {
             ctx.save();
             ctx.clip(cardMask);
@@ -276,7 +303,7 @@
       if(now-start<PHONE_LIFE)frame=requestAnimationFrame(tick);
     }
     frame=requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    return () => {cancelAnimationFrame(frame);elastic.stop();};
   }
 
   function phoneOrigin() {

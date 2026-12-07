@@ -18,6 +18,7 @@
 .dark .study-transfer-glass {background:rgb(255 255 255 / .09);}
 /* Keep the fixed source visible while an incoming ripple leaves the navigation bar. */
 #phone-tabs.phone-tucked[data-eco-wave] {transform:none!important;opacity:1!important;transition:none!important;}
+.study-transfer-mobile-defs {position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;}
 .study-transfer-lite {position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none;}
 .study-transfer-glint {
   display:block;position:absolute;left:var(--transfer-x);top:var(--transfer-y);
