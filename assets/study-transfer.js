@@ -218,7 +218,15 @@
   }
 
   function phoneOrigin() {
-    return document.querySelector('#phone-tabs [data-link-indicator]');
+    const corner = [Math.max(0,innerWidth-12),Math.max(0,innerHeight-12)];
+    const bar = document.getElementById('phone-tabs');
+    // Do not unhide navigation merely to show a background sync effect.
+    if (!bar || bar.classList.contains('phone-tucked')) return corner;
+    const button = document.querySelector('#phone-tabs [data-link-indicator]');
+    if (!button?.getClientRects().length) return corner;
+    const {left,top,width,height} = button.getBoundingClientRect();
+    const x=left+width/2, y=top+height/2;
+    return width && height && x>=0 && x<=innerWidth && y>=0 && y<=innerHeight ? [x,y] : corner;
   }
 
   function phonePageBreath() {
@@ -236,13 +244,17 @@
   }
 
   function paint() {
-    const button = phone ? phoneOrigin() : document.getElementById('wifi-link');
-    if (!button || document.hidden) return Promise.resolve();
-    const bar = phone ? document.getElementById('phone-tabs') : null;
-    if (bar?.classList.contains('phone-tucked')) bar.dataset.ecoWave = '';
-    const {left,top,width,height} = button.getBoundingClientRect();
-    const anchorX = width ? Math.max(6,Math.min(innerWidth-6,left+width/2)) : innerWidth * .83;
-    const anchorY = height ? Math.max(6,Math.min(innerHeight-6,top+height/2)) : 48;
+    if (document.hidden) return Promise.resolve();
+    let anchorX,anchorY;
+    if (phone) {
+      [anchorX,anchorY]=phoneOrigin();
+    } else {
+      const button=document.getElementById('wifi-link');
+      if (!button) return Promise.resolve();
+      const {left,top,width,height}=button.getBoundingClientRect();
+      anchorX=width ? Math.max(6,Math.min(innerWidth-6,left+width/2)) : innerWidth*.83;
+      anchorY=height ? Math.max(6,Math.min(innerHeight-6,top+height/2)) : 48;
+    }
     const radius = Math.hypot(Math.max(anchorX,innerWidth-anchorX),
       Math.max(anchorY,innerHeight-anchorY)) * (phone ? 1.29 : 1.22);
     const reduce = reducedMotion.matches;
@@ -268,15 +280,13 @@
       endLiquid();
       endPage();
       layer.remove();
-      if (bar) delete bar.dataset.ecoWave;
       resolve();
     },reduce ? 340 : phone ? 1880 : WAVE_LIFE));
   }
 
   async function play() {
     if (playing || document.hidden || !receivedKinds.size) return;
-    if (phone && (document.getElementById('app-root')?.getAttribute('aria-busy') === 'true' ||
-        !phoneOrigin()?.getClientRects().length)) {
+    if (phone && document.getElementById('app-root')?.getAttribute('aria-busy') === 'true') {
       clearTimeout(phoneReadyTimer);
       phoneReadyTimer = setTimeout(play,300);
       return;

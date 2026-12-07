@@ -109,7 +109,7 @@ test('old server signals cannot make routine receives show a large wave',async()
 });
 
 test('Android animates downloaded content from Wi-Fi; receipt is announced once',async()=>{
-  const f=setup({mobile:true,busy:true,hidden:true,tucked:true,barVisible:false});
+  const f=setup({mobile:true,busy:true,hidden:true});
   const id='12345678-1234-1234-aabc-000000000001';
   f.feedback.videoReceipt(id+':0');
   f.feedback.videoReceipt(id+':1');
@@ -119,14 +119,10 @@ test('Android animates downloaded content from Wi-Fi; receipt is announced once'
   f.feedback.receive(kinds);
   assert.equal(f.recorded.length,0);
   f.setHidden(false);f.ready();
-  await f.run(300);
-  assert.equal(f.recorded.length,0);
-  f.showBar();
   const readyWave = f.run(300);
   await new Promise(setImmediate);
   assert.equal(f.recorded[0].style['--transfer-x'],'1112.5px');
   assert.equal(f.recorded[0].style['--transfer-y'],'810px');
-  assert.equal(f.bottom.dataset.ecoWave,'');
   const [glass,svg]=f.recorded[0].children;
   assert.match(glass.className,/study-transfer-phone-glass/);
   assert.equal(svg.tag,'http://www.w3.org/2000/svg');
@@ -162,4 +158,17 @@ test('Android reduced motion does not zoom the page or touch cards',async()=>{
   assert.equal(f.zoom.length,0);
   assert.equal(f.cardQueries,0);
   await f.run(340);
+});
+
+test('Android starts at the bottom right without opening hidden navigation',async()=>{
+  for(const options of [{tucked:true,barVisible:true},{tucked:false,barVisible:false}]){
+    const f=setup({mobile:true,...options});
+    f.feedback.receive(['video']);
+    assert.equal(f.recorded.length,1);
+    assert.equal(f.recorded[0].style['--transfer-x'],'1188px');
+    assert.equal(f.recorded[0].style['--transfer-y'],'838px');
+    assert.equal(f.bottom.dataset.ecoWave,undefined);
+    await f.run(1880);
+    assert.equal(f.notices[0].message,'Video qo‘shildi.');
+  }
 });

@@ -16,8 +16,6 @@
   backdrop-filter:blur(1.8px) brightness(1.06) contrast(1.035);
 }
 .dark .study-transfer-glass {background:rgb(255 255 255 / .09);}
-/* Keep the fixed source visible while an incoming ripple leaves the navigation bar. */
-#phone-tabs.phone-tucked[data-eco-wave] {transform:none!important;opacity:1!important;transition:none!important;}
 /* The app keeps one narrow optical surface, not a filter for every card. */
 .study-transfer-phone-glass {
   background:rgb(255 255 255 / .077);
