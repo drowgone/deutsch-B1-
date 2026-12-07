@@ -3524,14 +3524,16 @@
                     </button>
                   `).join("")}
                 </div>
+                ${(q || ui.lessonLevel !== "all") ? `<button type="button" class="lesson-reset-link" data-action="reset-lesson-filters">Filtrni tozalash</button>` : ""}
               </div>
 
-              <!-- Paginated Lesson List -->
-              <div id="lesson-list-scroll" data-list-key="${esc(JSON.stringify([ui.lessonPage,ui.lessonLevel,q]))}" data-study-scroll class="flex lg:flex-col gap-1.5 overflow-x-auto lg:overflow-x-visible pb-2 lg:pb-0 max-h-[55vh] lg:overflow-y-auto">
+              <!-- Scrollable browser list; Android keeps its native picker. -->
+              <div id="lesson-list-scroll" ${!window.androidBase ? 'data-browser-lessons tabindex="0" aria-label="Darslar ro‘yxati"' : ""} data-list-key="${esc(JSON.stringify([ui.lessonPage,ui.lessonLevel,q]))}" data-study-scroll class="flex lg:flex-col gap-1.5 overflow-x-auto lg:overflow-x-visible pb-2 lg:pb-0 max-h-[55vh] lg:overflow-y-auto">
                 ${mobileStudyPicker("mobile-lesson-select", "Darsni tanlang", filteredLessons, lesson.id, l => `${l.id}-dars · ${l.level} · ${l.title}`, lessonRow)}
                 ${pagedLessons.length === 0 ? `<div class="text-xs text-slate-500 p-3 text-center">Dars topilmadi.</div>` : pagedLessons.map(item => lessonRow(item)).join("")}
               </div>
 
+              ${!window.androidBase && pagedLessons.length > 6 ? `<p class="lesson-scroll-hint text-xs text-slate-500">${pagedLessons.length} ta dars · Ro‘yxat ichida pastga aylantiring</p>` : ""}
               ${totalPages > 1 ? `<div class="desktop-lesson-pages"><p class="text-xs text-slate-500 mb-1">${start + 1}–${start + pagedLessons.length} / ${filteredLessons.length} dars</p>${renderPagination(ui.lessonPage, totalPages, "set-lesson-page")}</div>` : ""}
             </div>
           </aside>
@@ -6199,6 +6201,12 @@
         ui.lessonLevel = actionEl.dataset.level;
         ui.lessonPage = 1;
         render();
+      } else if (action === "reset-lesson-filters") {
+        ui.lessonSearch = "";
+        ui.lessonLevel = "all";
+        ui.lessonPage = 1;
+        render();
+        document.getElementById("lesson-search-input")?.focus({preventScroll:true});
       } else if (action === "set-lesson-page") {
         ui.lessonPage = Number(actionEl.dataset.page);
         render();
