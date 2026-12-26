@@ -4,8 +4,10 @@ import java.io.*
 import java.net.HttpURLConnection
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.ScheduledFuture
 import org.json.*
 
 internal class OfflineMovies(files: File, private val connect: (String,String,Map<String,String>)->HttpURLConnection) {
@@ -15,12 +17,36 @@ internal class OfflineMovies(files: File, private val connect: (String,String,Ma
     private val idPattern = Regex("[0-9a-f]{32}")
     private val worker = Executors.newSingleThreadScheduledExecutor()
     private val local = Executors.newSingleThreadScheduledExecutor()
-    private val download = Executors.newSingleThreadScheduledExecutor()
+    private val download = Executors.newSingleThreadExecutor()
+    private val priorityDownload = Executors.newSingleThreadExecutor()
+    private val activeVideos = ConcurrentHashMap.newKeySet<String>()
+    private val regularWork = VideoTransferQueue(download) { if(connected) runCatching { sync() } }
+    private val fastWork = VideoTransferQueue(priorityDownload) { if(connected) runCatching { syncSmallTv() } }
     @Volatile private var connected = false
+    @Volatile private var foreground = false
+    private var catalogNext:ScheduledFuture<*>? = null
+    private val catalogGeneration = AtomicLong()
+    @Volatile private var catalogCheck = -1L
+    @Volatile private var catalogMissing = 0
+    @Volatile private var catalogOnline = false
+    fun manualStatus(): JSONObject = JSONObject()
+        .put("checked",catalogCheck == catalogGeneration.get())
+        .put("online",catalogOnline).put("missing",catalogMissing)
+
+    fun retryDownloads() {
+        catalogGeneration.incrementAndGet()
+        worker.execute {
+            catalogNext?.cancel(false)
+            pollCatalog()
+            kickDownloads()
+        }
+    }
     private val transferEpoch = UUID.randomUUID().toString()
     private val completedVideos = AtomicLong()
     private val receivedVideoBytes = AtomicLong()
-    fun videoReceipt() = "$transferEpoch:" + completedVideos.get() + ":" + receivedVideoBytes.get()
+    private val completedLargeVideos = AtomicLong()
+    @Volatile var onVideoCompleted: ((String)->Unit)? = null
+    fun videoReceipt() = "$transferEpoch:" + completedVideos.get() + ":" + receivedVideoBytes.get() + ":" + completedLargeVideos.get()
     private fun rows(a: JSONArray) = (0 until a.length()).map { a.getJSONObject(it) }
     private fun saved() = if(catalog.exists()) rows(JSONArray(catalog.readText())) else emptyList()
     private fun folder(id:String):File {
@@ -43,8 +69,12 @@ internal class OfflineMovies(files: File, private val connect: (String,String,Ma
     @Volatile var catalogCount = -1
         private set
 
-    fun start(){
-        worker.scheduleWithFixedDelay({connected=runCatching {
+    private fun refreshCatalog() {
+        val generation=catalogGeneration.get()
+        val wasConnected=connected
+        var changed=false
+        var missing=0
+        connected=runCatching {
             val c=connect("/api/movies","GET",emptyMap())
             try {
                 check(c.responseCode==200)
@@ -53,12 +83,55 @@ internal class OfflineMovies(files: File, private val connect: (String,String,Ma
                 require(items.all { idPattern.matches(it.getString("id")) })
                 if(!catalog.exists() || catalog.readText()!=text){
                     val tmp=File(root,"catalog.tmp")
-                    tmp.writeText(text); check(tmp.renameTo(catalog))
+                    tmp.writeText(text);check(tmp.renameTo(catalog))
+                    changed=true
                 }
-                catalogCount = items.size
+                missing=items.count { item ->
+                    val name=source(item)
+                    val id=item.getString("id")
+                    val recordingId=recording(item)
+                    val isLocal=idPattern.matches(recordingId) && File(File(drafts,recordingId),"ready").isFile
+                    !isLocal && if(name.isNotEmpty()) {
+                        !File(File(root,id),name).isFile
+                    } else {
+                        item.optString("status") in setOf("pending","probing") ||
+                            (item.optBoolean("streaming") &&
+                                item.optString("compatible") in setOf("","null","queued","encoding"))
+                    }
+                }
+                catalogCount=items.size
             } finally { c.disconnect() }
-        }.isSuccess},0,5,TimeUnit.SECONDS)
-        download.scheduleWithFixedDelay({ if(connected)runCatching { sync() } },1,5,TimeUnit.SECONDS)
+        }.isSuccess
+        catalogMissing=missing
+        catalogOnline=connected
+        catalogCheck=generation
+        if(connected && (changed || !wasConnected)) kickDownloads()
+    }
+
+    private fun kickDownloads() {
+        if(!connected)return
+        fastWork.request()
+        regularWork.request()
+    }
+
+    private fun pollCatalog() {
+        try { refreshCatalog() }
+        finally { catalogNext=worker.schedule(::pollCatalog,if(foreground) 1200 else 5000,TimeUnit.MILLISECONDS) }
+    }
+
+    fun setForeground(active:Boolean) {
+        val opened=active&&!foreground
+        foreground=active
+        if(opened) worker.execute {
+            catalogNext?.cancel(false)
+            pollCatalog()
+            kickDownloads()
+        }
+    }
+
+    fun start(){
+        worker.execute(::pollCatalog)
+        worker.scheduleWithFixedDelay(::kickDownloads,4,4,TimeUnit.SECONDS)
         local.scheduleWithFixedDelay({
             for(d in drafts.listFiles().orEmpty()){
                 if(!File(d,"ready").exists())continue
@@ -112,6 +185,35 @@ internal class OfflineMovies(files: File, private val connect: (String,String,Ma
             return true
         }finally { c.disconnect() }
     }
+    private fun fastTv(item:JSONObject):Boolean =
+        item.optBoolean("tvRecording") && item.optLong("sizeBytes") in 1L..(32L*1024*1024)
+
+    private fun fetchVideo(item:JSONObject,dir:File) {
+        val name=source(item)
+        val id=item.getString("id")
+        if(name.isEmpty() || File(dir,name).isFile || !activeVideos.add(id))return
+        try {
+            val recordingId=recording(item)
+            val localDraft=idPattern.matches(recordingId) && File(File(drafts,recordingId),"ready").isFile
+            val target=File(dir,name)
+            if(fetch("/media/$id/$name",target,true,measure=!localDraft) && !localDraft) {
+                completedVideos.incrementAndGet()
+                if(target.length()>=64L*1024) {
+                    completedLargeVideos.incrementAndGet()
+                    onVideoCompleted?.invoke(videoReceipt())
+                }
+            }
+        } finally { activeVideos.remove(id) }
+    }
+
+    private fun syncSmallTv() {
+        val items=saved().filter(::fastTv).sortedByDescending { it.optString("name") }
+        for(item in items) {
+            if(!connected)return
+            runCatching { fetchVideo(item,folder(item.getString("id"))) }
+        }
+    }
+
     private fun sync(){
         val items=saved().sortedBy { it.optDouble("duration",0.0) }
         for(m in items){
@@ -124,6 +226,8 @@ internal class OfflineMovies(files: File, private val connect: (String,String,Ma
             if(!connected)return
             val id=m.getString("id")
             val dir=folder(id)
+            // Small finalized TV clips have a separate lane, so a long film cannot block them.
+            if(!fastTv(m)) runCatching { fetchVideo(m,dir) }
             runCatching { fetch("/api/movies/$id/thumbnail",File(dir,"thumbnail")) }
             for(key in listOf("files","tracks"))for(t in rows(m.optJSONArray(key)?:JSONArray())){
                 val track=t.optString("id")
@@ -131,12 +235,7 @@ internal class OfflineMovies(files: File, private val connect: (String,String,Ma
                 val name="tracks/$track/track.vtt"
                 runCatching { fetch("/media/$id/$name",File(dir,name)) }
             }
-            val name=source(m)
-            if(name.isNotEmpty())runCatching {
-                val recordingId = recording(m)
-                val localDraft = idPattern.matches(recordingId) && File(File(drafts,recordingId), "ready").isFile
-                if(fetch("/media/$id/$name",File(dir,name),true,measure=!localDraft) && !localDraft) completedVideos.incrementAndGet()
-            }
+
         }
         // Retain removed copies during the server's seven-day trash window.
         val live=saved().map { it.getString("id") }.toSet()

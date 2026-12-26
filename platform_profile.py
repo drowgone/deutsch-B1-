@@ -38,7 +38,8 @@ def load_profile():
 
 
 def library(profile, revision):
-    keys = ("studyStats", "customLessons", "customWords", "wordAnnotations", "themeMode", "customReadingTexts", "customGoetheTasks")
+    keys = ("studyStats", "customLessons", "customWords", "wordAnnotations", "themeMode",
+            "customReadingTexts", "customGoetheTasks", "quizRuns", "quizBestStreak", "practiceEcoFilters")
     state = profile.get("state", {})
     data = {k: state[k] for k in keys if k in state}
     digest = hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()
@@ -96,7 +97,31 @@ def renumber(lesson, number):
     return lesson
 
 
+def quiz_run_rank(run):
+    if not isinstance(run, dict) or not isinstance(run.get("rounds"), list):
+        return (-1, 0, 0)
+    end = run.get("ended")
+    return (len(run["rounds"]), int(run.get("status") not in (None, "interrupted")),
+            end if type(end) is int else 0)
+
+
+def merge_quiz_runs(current, edited):
+    result = current.copy() if isinstance(current, dict) else {}
+    for key, run in (edited.items() if isinstance(edited, dict) else ()):
+        if quiz_run_rank(run) > quiz_run_rank(result.get(key)) and run.get("id") == key:
+            result[key] = run
+    return result
+
+
 def merge(before, value, current, path, initial):
+    if path == ["state", "quizRuns"]:
+        return merge_quiz_runs(current, value)
+    if len(path) == 3 and path[:2] == ["state", "quizRuns"]:
+        if quiz_run_rank(value) > quiz_run_rank(current) and value.get("id") == path[2]:
+            return value
+        return current
+    if path == ["state", "quizBestStreak"]:
+        return max(0, value if type(value) is int else 0, current if type(current) is int else 0)
     if value is MISSING:
         return MISSING if current == before else current
     if before == value:
@@ -192,6 +217,8 @@ def validate_update(payload):
                 or not all(isinstance(k, str) and 0 < len(k) <= 1024 and k not in _UNSAFE_KEYS for k in path)
                 or path[0] not in SECTIONS):
             raise ValueError("Invalid profile path")
+        if len(path) > 3 and path[:2] == ["state", "quizRuns"]:
+            raise ValueError("Quiz history updates must contain a complete run")
         if path[0] == "captions":
             # This section is a scalar in caption-display.js, not an object.
             if len(path) != 1 or any(
@@ -286,6 +313,10 @@ def apply_profile(payload, *, mobile=False):
         if db.execute("SELECT 1 FROM applied WHERE token = ?", (token,)).fetchone():
             return False
         profile = read(db)
+        previous_state = profile.get("state", {})
+        previous_quiz = previous_state.get("quizRuns")
+        previous_best = previous_state.get("quizBestStreak", 0)
+        previous_filters = previous_state.get("practiceEcoFilters")
         wave_paths = [c["path"] for c in changes] if mobile else []
         before_wave = deepcopy(wave_content(profile, wave_paths)) if wave_paths else {}
         track = any(c["path"][0] == "state" and (len(c["path"]) == 1 or c["path"][1] == "customLessons") for c in changes)
@@ -305,6 +336,17 @@ def apply_profile(payload, *, mobile=False):
                 parent.pop(key, None)
             else:
                 parent[key] = value
+        # Older clients and older backups do not know these keys; never drop them on a whole-state write.
+        if "state" in profile:
+            current_state = profile["state"]
+            if isinstance(previous_quiz, dict) or "quizRuns" in current_state:
+                current_state["quizRuns"] = merge_quiz_runs(previous_quiz, current_state.get("quizRuns"))
+            best = current_state.get("quizBestStreak", 0)
+            best = max(0, best if type(best) is int else 0, previous_best if type(previous_best) is int else 0)
+            if best or "quizBestStreak" in current_state:
+                current_state["quizBestStreak"] = best
+            if isinstance(previous_filters, dict) and "practiceEcoFilters" not in current_state:
+                current_state["practiceEcoFilters"] = previous_filters
         if track and isinstance(profile.get("state", {}).get("customLessons"), list):
             profile["state"]["customLessons"] = unique_lessons(profile["state"]["customLessons"], previous)
         received_content = wave_kinds(before_wave, wave_content(profile, wave_paths)) if wave_paths else set()

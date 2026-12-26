@@ -574,6 +574,9 @@
         lessonGrades: {}, // { [lessonId]: { score, total, pct, grade, date, attempts } }
         dailyBlocks: { date: todayStr, completed: [] },
         articleBestStreak: 0,
+        quizBestStreak: 0,
+        quizRuns: {},
+        practiceEcoFilters: {},
         speechRate: 1.0,
         soundEffects: true,
         studyAvatar: { walk: true, pranks: false, sound: true, reminders: true, time: "09:00", remindedOn: "" },
@@ -810,6 +813,7 @@
 
     async function initStorage() {
       await openDB();
+      await loadQuizHistory();
       let loaded = null;
       if (usingIndexedDB) {
         loaded = await idbGet("app_state");
@@ -846,6 +850,14 @@
       const removedImportCount = await removeAccidentalLesson13Import();
       if (removedImportCount) writeState();
       restoreWorkspace();
+      const migratedQuiz = mergeQuizEcoState();
+      const receivedFilters = applyPracticeEcoFilters();
+      if (receivedFilters) { resetFlashcards(); reconfigurePractice(); }
+      if (!Object.keys(state.practiceEcoFilters || {}).length) {
+        // Publish a new profile's existing local filters only if Eco has no settings yet.
+        state.practiceEcoFilters = practiceEcoValues();
+        writeState();
+      } else if (migratedQuiz) writeState();
       if (loaded && ui.fcDeck.length) {
         const old = [...(loaded.customWords || []), ...[...BUILTIN_LESSONS,...(loaded.customLessons || [])].flatMap(l=>l.words || [])];
         rebuildFastSets();
@@ -1448,6 +1460,9 @@
       quizOptions: [],
       quizFeedback: null,
       quizStreak: 0,
+      quizBest: 0,
+      quizMistakes: 0,
+      quizSkips: 0,
       // SRS state
       srsFlipped: false,
       srsSessionReviewed: 0,
@@ -1470,7 +1485,7 @@
 
     const workspaceKey = "deutsch-b1.workspace.v1";
     const runtimeUIKeys = new Set(["speakInterval","timerRunning","timerSecondsLeft","speakRunning",
-      "mqLessonId","mqQuestions","mqIndex","mqCorrect","mqAnswered","mqLastOk","mqLastPicked","mqFinished"]);
+      "quizFeedback","quizMistakes","quizSkips","mqLessonId","mqQuestions","mqIndex","mqCorrect","mqAnswered","mqLastOk","mqLastPicked","mqFinished"]);
     let workspace = {positions:{}}, currentPlace = "", restoringPlace = false, workspaceTimer, restoreFrame, resizeRestore, resizeDeadline;
     try {
       const value = JSON.parse(localStorage.getItem(workspaceKey));
@@ -1501,6 +1516,7 @@
     }
     document.addEventListener('media-hub-mode', event => { workspace.mediaMode = event.detail; writeWorkspace(); });
     function rememberWorkspace() {
+      rememberPracticeEcoFilters();
       if (!currentPlace) return;
       const values = {};
       for (const [key,value] of Object.entries(ui)) {
@@ -1539,6 +1555,7 @@
         }
         if (!snapshot.multiPracticeVersion) ui.quizCurrent = null;
         if (!snapshot.quizDirection && snapshot.quizReverse) ui.quizDirection = "uz-de";
+        ui.quizBest = Math.max(0,ui.quizBest || 0,ui.quizStreak || 0);
         const words = new Map(getAllWords().map(w=>[w.id,w]));
         ui.fcDeck = Array.isArray(snapshot.fcDeck) ? snapshot.fcDeck.map(id=>words.get(id)).filter(Boolean) : [];
         ui.fcIndex = Math.max(0,Math.min(Number(ui.fcIndex) || 0,ui.fcDeck.length-1));
@@ -2192,6 +2209,13 @@
       learned:  { priority: 3, notes: [[523, 0, .085, .081], [784, .068, .12, .073]] },
       correct:  { priority: 3, notes: [[587, 0, .075, .079], [880, .065, .13, .072]] },
       retry:    { priority: 3, notes: [[349, 0, .076, .083], [262, .073, .105, .077]] },
+      quizCorrect: {priority:4, notes:[[523.25,0,.11,.07],[659.25,.075,.13,.07],[783.99,.15,.21,.072]]},
+      quizWrong: {priority:4, notes:[[392,0,.105,.048],[293.66,.092,.16,.043]]},
+      quizOver: {priority:4, notes:[[440,0,.13,.058],[349.23,.115,.15,.054],[261.63,.25,.27,.054]]},
+      quizSkip: {priority:4, notes:[[523.25,0,.065,.052],[523.25,.11,.065,.044],[392,.22,.14,.055]]},
+      quizSkipOver: {priority:4, notes:[[587.33,0,.08,.058],[587.33,.106,.09,.05],[392,.23,.16,.061],[196,.385,.22,.055]]},
+      quizRecord: {priority:4, notes:[[523.25,0,.105,.067],[659.25,.067,.14,.064],
+        [783.99,.15,.17,.065],[1046.5,.26,.28,.069]]},
       timerPomoPause: {priority:5, notes:[[523,0,.12,.065],[349,.12,.18,.055]]},
       timerPomoStart: {priority:7, splat:true},
       timerPomoRest: {priority:6, notes:[[698,0,.23,.07],[523,.24,.28,.07],[392,.52,.4,.06]]},
@@ -2316,7 +2340,7 @@
       return name.startsWith('avatar') ? state.studyAvatar.sound !== false : state.soundEffects !== false;
     }
 
-    function playInterfaceCue(name) {
+    function playInterfaceCue(name,onComplete) {
       if (!cueEnabled(name) || effectsContext?.state !== 'running') return;
       if (name.startsWith('avatar')) {
         const hidden = name === 'avatarReminder' ? avatarReminder.hidden : avatarWorld.hidden;
@@ -2351,11 +2375,15 @@
         tone.onended = () => {
           tone.disconnect();
           envelope.disconnect();
-          if (i === notes.length - 1 && currentEffect === bus) silenceInterfaceCue();
+          if (i === notes.length - 1) {
+            if (currentEffect === bus) silenceInterfaceCue();
+            onComplete?.();
+          }
         };
         tone.start(at);
         tone.stop(at + duration);
       });
+      return bus;
     }
 
     function playTimerCue(name, run = null) {
@@ -2408,7 +2436,7 @@
       const control = event.target.closest?.('button, a[href], summary, [role="button"], [role="tab"], [data-action]');
       if (!control || control.closest(':disabled, [aria-disabled="true"], [inert]') || control.matches('#sound-effects-toggle, #avatar-sound-toggle')) return;
       const action = control.dataset.action || '';
-      if (action === 'timer-toggle' || control.hasAttribute('data-speak') || action === 'play-dialogue' || action === 'play-listening') return;
+      if (action === 'timer-toggle' || action === 'quiz-pick' || control.hasAttribute('data-speak') || action === 'play-dialogue' || action === 'play-listening') return;
       const opensPage = (control.dataset.nav && control.dataset.nav !== state.activeTab)
         || control.hasAttribute('data-sync-tab') || turnPageActions.test(action);
       requestInterfaceCue(opensPage ? 'page' : 'press');
@@ -2959,6 +2987,7 @@
       else if (state.activeTab === "roadmap") root.innerHTML = renderRoadmap();
 
       window.androidLayout?.(root, state.activeTab);
+      syncAndroidQuizFocus(root);
       studyStats.observeCalendarHeight();
       if (window.lucide) window.lucide.createIcons();
       prepareViewMotion(viewChanged);
@@ -2978,6 +3007,7 @@
       else if (progressChartInstance) { progressChartInstance.destroy(); progressChartInstance = null; }
       if (practiceTop !== null) holdPracticeScroll(practiceTop);
       restorePlace(liveTop, liveInner); rememberWorkspace();
+      syncQuizClock(root);
     }
 
     // --- VIEW 1: DASHBOARD ---
@@ -4421,7 +4451,375 @@
     function quizAnswer(word) {
       return (ui.quizRoundDirection || ui.quizDirection) === "de-uz" ? word.uz : fullGermanWord(word);
     }
+    const QUIZ_LIMIT_MS = 5000, QUIZ_MIN_MS = 2000, QUIZ_WRONG_MS = 500, QUIZ_SKIP_MS = 1000, QUIZ_MAX_MISTAKES = 3;
+    const QUIZ_BONUSES = {oson:500,"o'rta":750,qiyin:1000};
+    let quizDeadline = null, quizTick = null, quizFrame = null;
+    let quizRoundLimit = QUIZ_LIMIT_MS, quizTimeBank = 0, quizRoundChange = 0, quizStartPending = false;
+    let quizHistoryRun = null;
+
+    function quizSeconds(ms) {
+      return String(ms / 1000).replace(".",",");
+    }
+
+    function quizDelta(ms) {
+      return (ms / 1000).toFixed(ms % 10 ? 3 : 2);
+    }
+
+    function quizTimeAdjustment(limit,baseBonus,basePenalty) {
+      const bonusRate = limit >= 15000 ? 30 : limit >= 10000 ? 50 : limit >= 7000 ? 80 : 100;
+      const penaltyRate = limit >= 15000 ? 200 : limit >= 10000 ? 150 : limit >= 7000 ? 120 : limit < 5000 ? 50 : 100;
+      const bonus = Math.round(baseBonus * bonusRate / 100);
+      // Apply only the penalty that fits above the minimum allotted time.
+      const penalty = Math.min(Math.max(0,limit - QUIZ_MIN_MS),Math.round(basePenalty * penaltyRate / 100));
+      return {bonus,penalty,next:limit + bonus - penalty};
+    }
+
+    function quizCountdown(ms) {
+      // Round up so 0.00 is shown only once the deadline has actually passed.
+      return (Math.ceil(Math.max(0,ms) / 10) / 100).toFixed(2);
+    }
+
+    function stopQuizTicks() {
+      clearTimeout(quizTick);
+      cancelAnimationFrame(quizFrame);
+      quizTick = quizFrame = null;
+    }
+
+    function resetQuizClock() {
+      stopQuizTicks();
+      stopQuizReview();
+      quizDeadline = null;
+      quizRoundLimit = QUIZ_LIMIT_MS;
+      quizRoundChange = 0;
+      quizStartPending = false;
+    }
+
+    function quizRemaining() {
+      return quizDeadline === null ? quizRoundLimit : Math.max(0,quizDeadline - performance.now());
+    }
+
+    function syncQuizClock(root) {
+      stopQuizTicks();
+      const clock = state.activeTab === "practice" && ui.practiceMode === "quiz"
+        ? root.querySelector("[data-quiz-clock]") : null;
+      if (!clock) {
+        quizHistoryRun = null;
+        resetQuizClock();
+        return;
+      }
+      if (ui.quizFeedback) return;
+
+      // Start only after the question was mounted, not while the learner is reading the start screen.
+      if (quizStartPending) {
+        quizDeadline = performance.now() + quizRoundLimit;
+        quizStartPending = false;
+      }
+      const deadline = quizDeadline;
+      const digits = clock.querySelector("[data-quiz-seconds]").firstChild;
+      const fill = clock.querySelector("[data-quiz-fill]");
+      const remaining = quizRemaining();
+      const from = `scaleX(${remaining / quizRoundLimit})`;
+      fill.style.transform = from;
+      const reducedMotion = motionPreference.matches;
+      if (remaining > 0 && !reducedMotion) {
+        fill.animate([{transform:from},{transform:"scaleX(0)"}],
+          {duration:remaining,easing:"linear",fill:"forwards"});
+      }
+      const isCurrent = () => quizDeadline === deadline && clock.isConnected && !ui.quizFeedback;
+      const paint = left => {
+        const display = quizCountdown(left);
+        if (digits.data !== display) digits.data = display;
+        const urgent = String(left <= 2000);
+        if (clock.dataset.urgent !== urgent) clock.dataset.urgent = urgent;
+        if (reducedMotion) {
+          const fraction = Math.min(1,Math.ceil(left / 250) * 250 / quizRoundLimit);
+          const step = `scaleX(${fraction})`;
+          if (fill.style.transform !== step) fill.style.transform = step;
+        }
+      };
+      const update = () => {
+        if (!isCurrent()) return;
+        const left = quizRemaining();
+        paint(left);
+        if (left > 0) quizFrame = requestAnimationFrame(update);
+      };
+      // Browser frames may pause in the background; the round still has its original deadline.
+      const expire = () => {
+        if (!isCurrent()) return;
+        const left = quizRemaining();
+        if (left > 0) quizTick = setTimeout(expire,Math.ceil(left));
+        else {
+          paint(0);
+          finishQuizRound(null);
+        }
+      };
+      paint(remaining);
+      if (remaining > 0) quizFrame = requestAnimationFrame(update);
+      quizTick = setTimeout(expire,Math.ceil(remaining));
+    }
+
+    function finishQuizRound(picked) {
+      const question = ui.quizCurrent;
+      if (state.activeTab !== "practice" || ui.practiceMode !== "quiz" ||
+          quizDeadline === null || !question || ui.quizFeedback) return;
+      const remaining = quizRemaining();
+      const expired = remaining <= 0;
+      if (!expired && !ui.quizOptions.some(option=>option.id === picked)) return;
+      const ok = !expired && picked === question.id;
+      const limit = quizRoundLimit;
+      const {bonus,penalty,next} = quizTimeAdjustment(limit,ok ? QUIZ_BONUSES[wordDifficulty(question)] : 0,
+        expired ? QUIZ_SKIP_MS : ok ? 0 : QUIZ_WRONG_MS);
+      if (expired) ui.quizSkips++;
+      else if (!ok) ui.quizMistakes++;
+      const reason = expired ? "skip" : ok ? "correct" : "wrong";
+      const gameOver = ui.quizMistakes >= QUIZ_MAX_MISTAKES || ui.quizSkips >= QUIZ_MAX_MISTAKES;
+      // The same run carries a signed balance; losses consume saved bonus before reducing the base.
+      quizTimeBank = next - QUIZ_LIMIT_MS;
+      const nextLimit = quizCountdown(next);
+      resetQuizClock();
+      ui.quizStreak = ok ? ui.quizStreak + 1 : 0;
+      const record = ui.quizStreak > ui.quizBest;
+      if (record) ui.quizBest = ui.quizStreak;
+      ui.quizFeedback = {ok,picked:expired ? null : picked,remaining,limit,bonus,penalty,record,gameOver,reason,
+        text:gameOver ? expired ? "Vaqting tugadi. 3 ta savol javobsiz qoldi." : "3 ta xato. O‘yin tugadi."
+          : ok ? `To‘g‘ri! +${quizSeconds(bonus)} s · Keyingi savol: ${nextLimit} s.${record ? " Yangi rekord!" : ""}`
+          : `${expired ? "Vaqt tugadi." : "Noto‘g‘ri javob."} ${penalty ? `−${quizSeconds(penalty)} s` : "2 s chegara: vaqt ayirilmadi"} · Keyingi savol: ${nextLimit} s.`};
+      if (quizHistoryRun) recordQuizHistoryRound(question,ui.quizFeedback);
+      markPracticeAnswer(question,ok);
+      beginQuizReview(question,ui.quizFeedback,!expired);
+      renderQuizUpdate("quiz-pick");
+    }
+
+    const PRACTICE_ECO_KEYS = ["fcFilter","fcLevel","fcDifficulty","fcOrder","fcDirection",
+      "gameLevel","gameDifficulty","gameSource","matchSize","spellMode","quizDirection","practiceFiltersOpen"];
+    let practiceEcoApplied = null;
+    function practiceEcoValues() {
+      return Object.fromEntries(PRACTICE_ECO_KEYS.map(key=>[key,ui[key]]));
+    }
+
+    function applyPracticeEcoFilters(force = false) {
+      if (!force && (quizDeadline !== null || quizStartPending || ui.quizFeedback)) return false;
+      const filters = state.practiceEcoFilters;
+      let changed = false;
+      for (const key of PRACTICE_ECO_KEYS) {
+        const value = filters?.[key];
+        if (key === "practiceFiltersOpen" ? typeof value !== "boolean"
+            : typeof value !== "string" || !value || value.length > 8192) continue;
+        if (ui[key] !== value) { ui[key] = value; changed = true; }
+      }
+      practiceEcoApplied = practiceEcoValues();
+      return changed;
+    }
+
+    function rememberPracticeEcoFilters() {
+      if (replacingProfile || !practiceEcoApplied) return;
+      const values = practiceEcoValues();
+      const changed = PRACTICE_ECO_KEYS.filter(key=>values[key] !== practiceEcoApplied[key]);
+      practiceEcoApplied = values;
+      if (!changed.length) return;
+      state.practiceEcoFilters = {...state.practiceEcoFilters,...Object.fromEntries(changed.map(key=>[key,values[key]]))};
+      writeState();
+    }
+
+    // IndexedDB holds a copy of local games, including games played offline before Eco was enabled.
+    const QUIZ_HISTORY_PREFIX = "deutsch-quiz-run-v1:";
+    const QUIZ_HISTORY_PAGE = 12;
+    const quizHistory = new Map();
+    const quizDirectionNames = {"de-uz":"Nemischa → O‘zbekcha","uz-de":"O‘zbekcha → Nemischa",meaning:"Nemischa izoh"};
+    const quizHistoryReasons = {correct:"To‘g‘ri",wrong:"Xato",skip:"Javobsiz"};
+    function quizHistoryDate(timestamp) {
+      const d = new Date(timestamp);
+      const months = ["yanvar","fevral","mart","aprel","may","iyun","iyul","avgust","sentabr","oktabr","noyabr","dekabr"];
+      const time = [d.getHours(),d.getMinutes()].map(n=>String(n).padStart(2,"0")).join(":");
+      return `${d.getDate()}-${months[d.getMonth()]} ${d.getFullYear()} · ${time}`;
+    }
+    let quizHistoryVisible = QUIZ_HISTORY_PAGE;
+    async function loadQuizHistory() {
+      let saved = [];
+      if (dbInstance) {
+        saved = await new Promise(resolve => {
+          try {
+            const range = IDBKeyRange.bound(QUIZ_HISTORY_PREFIX,QUIZ_HISTORY_PREFIX + "\uffff");
+            const req = dbInstance.transaction(STORE_NAME).objectStore(STORE_NAME).getAll(range);
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => resolve([]);
+          } catch { resolve([]); }
+        });
+      } else {
+        try {
+          saved = Object.keys(localStorage).filter(key=>key.startsWith(QUIZ_HISTORY_PREFIX)).flatMap(key => {
+            try { return [JSON.parse(localStorage.getItem(key))]; } catch { return []; }
+          });
+        } catch {}
+      }
+      for (const run of saved) {
+        if (typeof run?.id === "string" && Number.isFinite(run.started) && Array.isArray(run.rounds) && run.rounds.length)
+          quizHistory.set(run.id,run);
+      }
+    }
+
+    function quizRunRank(run) {
+      return [Array.isArray(run?.rounds) ? run.rounds.length : -1,
+        run?.status && run.status !== "interrupted" ? 1 : 0,Number(run?.ended)||0];
+    }
+
+    function preferQuizRun(incoming,local) {
+      if (!local) return true;
+      const left=quizRunRank(incoming), right=quizRunRank(local);
+      const index=left.findIndex((n,i)=>n!==right[i]);
+      return index>=0 && left[index]>right[index];
+    }
+
+    function mergeQuizEcoState() {
+      const shared = state.quizRuns || {};
+      let dirty = false;
+      for (const [id,run] of Object.entries(shared)) {
+        if (run?.id !== id || !Number.isFinite(run.started) || !Array.isArray(run.rounds) || !run.rounds.length) continue;
+        if (preferQuizRun(run,quizHistory.get(id))) {
+          quizHistory.set(id,run);
+          persistBrowserValue(QUIZ_HISTORY_PREFIX + id,run);
+        }
+      }
+      let best = Math.max(Number(ui.quizBest)||0,Number(state.quizBestStreak)||0);
+      state.quizRuns = {...shared};
+      for (const run of quizHistory.values()) {
+        best = Math.max(best,Number(run.bestStreak)||0);
+        if (preferQuizRun(run,state.quizRuns[run.id])) {
+          state.quizRuns[run.id] = {...run,rounds:[...run.rounds]};
+          dirty = true;
+        }
+      }
+      ui.quizBest = best;
+      if (best !== state.quizBestStreak) { state.quizBestStreak = best; dirty = true; }
+      return dirty;
+    }
+
+    function refreshQuizEcoView() {
+      const panel = document.querySelector(".quiz-setup");
+      if (!panel || document.querySelector(".android-quiz-focus[open]")) return;
+      const list = panel.querySelector(".quiz-history-list");
+      const focusedId = list.contains(document.activeElement) && document.activeElement.dataset.quizHistoryId;
+      list.innerHTML = quizHistoryMarkup() || '<p class="quiz-history-empty">Birinchi o‘yin natijasi shu yerda ko‘rinadi.</p>';
+      const more = panel.querySelector('[data-action="quiz-history-more"]');
+      if (!more && quizHistory.size > quizHistoryVisible)
+        list.insertAdjacentHTML("afterend",practiceButton("quiz-history-more","Yana ko‘rsatish"));
+      if (focusedId) [...list.children].find(item=>item.dataset.quizHistoryId===focusedId)?.focus({preventScroll:true});
+      panel.querySelector(".practice-heading .quiz-history-record").textContent = `Rekord ${ui.quizBest}`;
+    }
+
+    function persistQuizHistory(run) {
+      if (!run?.rounds.length) return;
+      quizHistory.set(run.id,run);
+      persistBrowserValue(QUIZ_HISTORY_PREFIX + run.id,run);
+      state.quizRuns = {...state.quizRuns,[run.id]:{...run,rounds:[...run.rounds]}};
+      state.quizBestStreak = Math.max(state.quizBestStreak || 0,ui.quizBest);
+      writeState();
+    }
+
+    function beginQuizHistoryRun() {
+      quizHistoryVisible = QUIZ_HISTORY_PAGE;
+      quizHistoryRun = {
+        id:crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        started:Date.now(), ended:null, status:"interrupted", direction:ui.quizDirection,
+        correct:0, wrong:0, skip:0, bestStreak:0, record:false, rounds:[]
+      };
+    }
+
+    function finishQuizHistoryRun(reason) {
+      const run = quizHistoryRun;
+      if (!run) return;
+      quizHistoryRun = null;
+      if (run.status === "interrupted") run.status = reason;
+      run.ended ??= Date.now();
+      persistQuizHistory(run);
+    }
+
+    function recordQuizHistoryRound(question,result) {
+      const run = quizHistoryRun;
+      const selected = ui.quizOptions.find(option=>option.id === result.picked);
+      run[result.reason]++;
+      run.bestStreak = Math.max(run.bestStreak,ui.quizStreak);
+      run.record ||= result.record;
+      run.rounds.push({
+        outcome:result.reason, direction:ui.quizRoundDirection || ui.quizDirection,
+        prompt:quizPrompt(question), answer:quizAnswer(question), selected:selected ? quizAnswer(selected) : null,
+        options:ui.quizOptions.map(quizAnswer), elapsed:Math.max(0,Math.round(result.limit - result.remaining)),
+        delta:result.bonus - result.penalty
+      });
+      if (result.gameOver) {
+        run.status = result.reason;
+        run.ended = Date.now();
+      }
+      // Save each answered (or timed-out) question, even if the app is closed mid-run.
+      persistQuizHistory(run);
+    }
+
+    function quizHistoryMarkup(limit = quizHistoryVisible,offset = 0) {
+      return [...quizHistory.values()].sort((a,b)=>b.started - a.started).slice(offset,limit).map(run => `
+        <button type="button" class="quiz-history-game" data-action="quiz-history-open" data-quiz-history-id="${esc(run.id)}"
+          data-record="${run.record}" aria-haspopup="dialog">
+            <span class="quiz-history-date">${esc(quizHistoryDate(run.started))}${run.record ? '<span class="quiz-history-record">Rekord</span>' : ""}</span>
+            <span class="quiz-history-counts">
+              <span data-outcome="correct">To‘g‘ri <b>${Number(run.correct)||0}</b></span>
+              <span data-outcome="wrong">Xato <b>${Number(run.wrong)||0}</b></span>
+              <span data-outcome="skip">Javobsiz <b>${Number(run.skip)||0}</b></span>
+            </span>
+        </button>`).join("");
+    }
+
+    function renderQuizSetup(canStart) {
+      return `<section class="practice-panel practice-quiz-panel quiz-setup" data-quiz-running="false">
+        <div class="practice-heading"><h2>Tezkor test</h2><span class="quiz-history-record">Rekord ${ui.quizBest}</span></div>
+        <div class="practice-quiz-directions" role="group" aria-label="Savol va javob tili">
+          ${Object.entries(quizDirectionNames).slice(0,2).map(([value,label])=>practiceButton("quiz-direction",label,false,
+            `data-direction="${value}" aria-pressed="${ui.quizDirection === value}"`)).join("")}
+        </div>
+        <div class="quiz-start-tile">
+          ${practiceButton("quiz-start",'<span>Testni boshlash</span><span aria-hidden="true">›</span>',true,canStart ? "" : "disabled")}
+          <small>${canStart ? "Har bir so‘z uchun 5 soniya" : "Test uchun kamida ikkita turli javob kerak."}</small>
+        </div>
+        <section class="quiz-history" aria-labelledby="quiz-history-title">
+          <h3 id="quiz-history-title">O‘yinlar tarixi</h3>
+          <div class="quiz-history-list">${quizHistoryMarkup() || '<p class="quiz-history-empty">Birinchi o‘yin natijasi shu yerda ko‘rinadi.</p>'}</div>
+          ${quizHistory.size > quizHistoryVisible ? practiceButton("quiz-history-more","Yana ko‘rsatish") : ""}
+        </section>
+      </section>`;
+    }
+
+    function openQuizHistory(game) {
+      const run = quizHistory.get(game.dataset.quizHistoryId);
+      if (!run || document.querySelector(".quiz-history-dialog[open]")) return;
+      const endNames = {wrong:"Uchta xato",skip:"Uchta javobsiz",exit:"O‘yindan chiqildi",interrupted:"O‘yin yakunlanmagan"};
+      const dialog = document.createElement("dialog");
+      dialog.className = "quiz-history quiz-history-dialog";
+      dialog.setAttribute("aria-labelledby","quiz-history-dialog-title");
+      dialog.innerHTML = `
+        <header class="quiz-history-dialog-header">
+          <div><h2 id="quiz-history-dialog-title">O‘yin tafsilotlari</h2>
+            <p>${esc(quizHistoryDate(run.started))}${run.record ? ' <span class="quiz-history-record">Rekord</span>' : ""}</p></div>
+          <button type="button" class="practice-plain quiz-history-close" autofocus>Yopish</button>
+        </header>
+        <div class="quiz-history-detail">
+        <p class="quiz-history-meta">${esc(quizDirectionNames[run.direction] || "Test")} · ${endNames[run.status] || endNames.interrupted} · Eng uzun seriya: ${Number(run.bestStreak)||0}</p>
+        <ol class="quiz-history-rounds">${run.rounds.map(round => `<li>
+          <div><strong lang="${round.direction === "uz-de" ? "uz" : "de"}">${esc(round.prompt)}</strong>
+            <b data-outcome="${esc(round.outcome)}">${quizHistoryReasons[round.outcome] || ""}</b></div>
+          <p>Javobingiz: <span>${esc(round.selected ?? "Tanlanmagan")}</span></p>
+          <p>To‘g‘ri javob: <strong>${esc(round.answer)}</strong></p>
+          ${Array.isArray(round.options) ? `<p>Variantlar: ${round.options.map(esc).join(" · ")}</p>` : ""}
+          <small>${quizCountdown(Number(round.elapsed)||0)} s sarflandi · ${round.delta ? `${round.delta < 0 ? "−" : "+"}${quizDelta(Math.abs(Number(round.delta)||0))} s` : "Vaqt o‘zgarmadi"}</small>
+        </li>`).join("")}</ol></div>`;
+      dialog.querySelector(".quiz-history-close").addEventListener("click",()=>dialog.close());
+      dialog.addEventListener("close",() => {
+        dialog.remove();
+        if (game.isConnected) game.focus({preventScroll:true});
+      },{once:true});
+      document.body.append(dialog);
+      dialog.showModal();
+    }
+
     function nextQuizWord() {
+      resetQuizClock();
       ui.quizRoundDirection = sampled(ui.quizDirection);
       const pool = gameWords().filter(word => quizPrompt(word) && quizAnswer(word));
       const target = drawPractice(pool,ui.quizCurrent)[0] || null;
@@ -4458,6 +4856,7 @@
       ui.artCurrent = ui.artFeedback = null;
       ui.matchPairs = [];
       ui.spellCurrent = ui.spellFeedback = null;
+      resetQuizClock();
       ui.quizCurrent = ui.quizFeedback = null;
       ui.srsFlipped = false;
       ui.sbIndex = 0;
@@ -4557,19 +4956,57 @@
         </section>`;
       }
       if (ui.practiceMode === "quiz") {
-        if (!ui.quizCurrent) nextQuizWord();
+        // A result interrupted by navigation must not leave the next visit stuck.
+        if (!ui.quizCurrent || ui.quizFeedback && !quizReview) nextQuizWord();
         const question = ui.quizCurrent, result = ui.quizFeedback;
-        if (!question) return practiceEmpty();
-        if (ui.quizOptions.length < 2) return practiceEmpty("Test uchun kamida ikkita turli javob kerak.");
-        return `<section class="practice-panel">
-          <div class="practice-heading"><h2>Tezkor test</h2><span>Seriya ${ui.quizStreak}</span></div>
-          <p class="practice-prompt" lang="${(ui.quizRoundDirection || ui.quizDirection) === "uz-de" || (ui.quizRoundDirection || ui.quizDirection) === "meaning" && !germanNote(question)[0] ? "uz" : "de"}"><strong>${esc(quizPrompt(question))}</strong></p>
-          <div class="practice-options practice-quiz">${ui.quizOptions.map((option,index)=>`
-            <button type="button" data-action="quiz-pick" data-wid="${esc(option.id)}" ${result ? "disabled" : ""}
-              data-result="${result ? option.id === question.id ? 'correct' : option.id === result.picked ? 'wrong' : '' : ''}">
-              <kbd>${index + 1}</kbd>${esc(quizAnswer(option))}
-            </button>`).join("")}</div>
-          ${practiceRoundResult(result,"quiz-next","Keyingi savol",question)}
+        const canStart = Boolean(question && ui.quizOptions.length >= 2);
+        if (!canStart || !result && quizDeadline === null && !quizStartPending) return renderQuizSetup(canStart);
+        const limit = result ? Number(result.limit) || QUIZ_LIMIT_MS : quizRoundLimit;
+        const left = result ? Math.min(limit,Math.max(0,Number(result.remaining) || 0)) : quizRemaining();
+        const timeChange = result ? result.bonus - result.penalty : quizRoundChange;
+        const changeSize = Math.abs(timeChange), loss = timeChange < 0;
+        const direction = ui.quizRoundDirection || ui.quizDirection;
+        const lang = direction === "uz-de" || direction === "meaning" && !germanNote(question)[0] ? "uz" : "de";
+        const androidFocus = document.documentElement.hasAttribute("data-android-app");
+        const scorePlus = gained => gained ? '<span class="practice-quiz-score-plus" aria-hidden="true">+1</span>' : "";
+        return `<section class="practice-panel practice-quiz-panel" data-quiz-running="true"
+          data-quiz-record="${!!result?.record}" data-quiz-over="${!!result?.gameOver}" data-quiz-reason="${result?.reason || ""}">
+          <div class="practice-heading">
+            ${androidFocus ? "" : "<h2>Tezkor test</h2>"}
+            <div class="practice-quiz-score" aria-label="Test natijalari">
+              <span>Seriya ${ui.quizStreak}${scorePlus(result?.ok)}</span>
+              <span class="practice-quiz-record">Rekord ${ui.quizBest}${scorePlus(result?.record)}</span>
+              <span class="practice-quiz-mistakes">Xato ${ui.quizMistakes}/${QUIZ_MAX_MISTAKES}${scorePlus(result?.reason === "wrong")}</span>
+              <span class="practice-quiz-skips">Javobsiz ${ui.quizSkips}/${QUIZ_MAX_MISTAKES}${scorePlus(result?.reason === "skip")}</span>
+            </div>
+          </div>
+          ${androidFocus ? "" : `<div class="practice-quiz-directions">
+            <span class="practice-quiz-language">${quizDirectionNames[direction] || "Nemischa izoh"}</span>
+            ${practiceButton("quiz-exit","Chiqish")}
+          </div>`}
+          <div class="practice-quiz-clock" data-quiz-clock data-urgent="${left <= 2000}"
+            data-time-change="${loss ? "loss" : timeChange > 0 ? "gain" : "none"}"
+            data-bonus-phase="${changeSize ? result ? "earned" : "applied" : "none"}">
+            <div class="practice-quiz-track" aria-hidden="true">
+              <div data-quiz-fill style="transform:scaleX(${left / limit})"></div>
+              ${changeSize && !result ? `<span class="practice-quiz-charge" style="inline-size:${100 * changeSize / (loss ? limit + changeSize : limit)}%"></span>` : ""}
+            </div>
+            <span role="timer" aria-label="Qolgan vaqt (soniya)" data-quiz-seconds>${quizCountdown(left)}</span>
+            ${changeSize && result ? `<span class="practice-quiz-bonus" aria-hidden="true">${loss ? "−" : "+"}${quizDelta(changeSize)} s</span>` : ""}
+          </div>
+          <p class="practice-prompt" lang="${lang}" tabindex="0">
+            <strong>${esc(quizPrompt(question))}</strong>
+          </p>
+          <div class="practice-options practice-quiz">
+            ${ui.quizOptions.map((option,index)=>`
+              <button type="button" data-action="quiz-pick" data-wid="${esc(option.id)}" lang="${direction === "de-uz" ? "uz" : "de"}" ${result ? "disabled" : ""}
+                data-result="${result ? option.id === question.id ? 'correct' : option.id === result.picked ? 'wrong' : '' : ''}">
+                <kbd>${index + 1}</kbd><span>${esc(quizAnswer(option))}</span>
+              </button>`).join("")}
+          </div>
+          <div class="practice-quiz-actions" data-quiz-result tabindex="-1">
+            ${practiceFeedback(result)}
+          </div>
         </section>`;
       }
       if (ui.practiceMode === "srs") {
@@ -4638,6 +5075,413 @@
       </section>`;
     }
 
+    let quizReview = null;
+    function stopQuizReview() {
+      const review = quizReview;
+      quizReview = null;
+      if (!review) return;
+      clearTimeout(review.timer);
+      clearTimeout(review.cueTimer);
+      if (review.cueBus && review.cueBus === currentEffect) silenceInterfaceCue();
+      review.controller.abort();
+      if (review.audio) {
+        review.audio.pause();
+        review.audio.removeAttribute("src");
+      }
+      if (review.url) URL.revokeObjectURL(review.url);
+      if (review.utter) window.speechSynthesis?.cancel();
+    }
+
+    function endQuizSession() {
+      if (document.querySelector(".android-quiz-focus[data-quiz-closing]")) return;
+      finishQuizHistoryRun("exit");
+      if (applyPracticeEcoFilters(true)) { resetFlashcards(); reconfigurePractice(); }
+      ui.quizStreak = ui.quizMistakes = ui.quizSkips = 0;
+      quizTimeBank = 0;
+      nextQuizWord();
+      renderQuizUpdate("quiz-exit");
+    }
+
+    function startQuizQuestion(advance) {
+      let adjustment = 0;
+      if (advance) {
+        const result = ui.quizFeedback;
+        if (!result) return;
+        if (result.gameOver) return endQuizSession();
+        adjustment = result.bonus - result.penalty;
+        nextQuizWord();
+      } else {
+        if (ui.quizOptions.length < 2 || quizDeadline !== null || quizStartPending || ui.quizFeedback) return;
+        beginQuizHistoryRun();
+        ui.quizStreak = ui.quizMistakes = ui.quizSkips = 0;
+        quizTimeBank = 0;
+      }
+      if (ui.quizOptions.length >= 2) {
+        quizRoundLimit = QUIZ_LIMIT_MS + quizTimeBank;
+        quizRoundChange = adjustment;
+        quizStartPending = true;
+      }
+      renderQuizUpdate(advance ? "quiz-next" : "quiz-start");
+    }
+
+    async function animateQuizGameOver(review,reason) {
+      const skipped = reason === "skip";
+      const source = document.querySelector(skipped ? ".practice-quiz-panel .practice-quiz-skips" : ".practice-quiz-panel .practice-quiz-mistakes");
+      if (!source) return;
+      const signal = review.controller.signal;
+      if (signal.aborted) return;
+      const overlay = document.createElement("div");
+      overlay.className = "quiz-reset-overlay";
+      overlay.dataset.stage = "enter";
+      overlay.innerHTML = `<div class="quiz-reset-veil" aria-hidden="true"></div>
+        <span class="sr-only" role="status">${skipped ? "Vaqting tugadi." : "Uchta xato."} Test boshiga qaytilmoqda.</span>
+        <span class="quiz-reset-notice" lang="de" aria-hidden="true">${skipped ? "Deine Zeit ist um!" : "Drei Fehler. Das Spiel ist vorbei."}</span>
+        <div class="quiz-reset-pill" aria-hidden="true">
+          <span>${skipped ? "Javobsiz" : "Xato"}</span><span class="quiz-reset-fraction">
+            <span class="quiz-reset-wheel"><span>${QUIZ_MAX_MISTAKES}</span></span><span>/${QUIZ_MAX_MISTAKES}</span>
+          </span>
+        </div>`;
+      (source.closest(".android-quiz-focus[open]") || document.body).append(overlay);
+      const pill = overlay.querySelector(".quiz-reset-pill"), veil = overlay.querySelector(".quiz-reset-veil");
+      const wheel = overlay.querySelector(".quiz-reset-wheel");
+      const compact = motionPreference.matches;
+      // Measure the original badge, then animate its copy without moving the quiz layout.
+      const dock = () => {
+        const home = source.getBoundingClientRect(), center = pill.getBoundingClientRect();
+        const x = home.left + home.width / 2 - (center.left + center.width / 2);
+        const y = home.top + home.height / 2 - (center.top + center.height / 2);
+        return `translate(${x}px,${y}px) scale(${home.width / Math.max(1,center.width)},${home.height / Math.max(1,center.height)})`;
+      };
+      let hiddenSource = false;
+      const cleanup = () => {
+        overlay.getAnimations?.({subtree:true}).forEach(animation=>animation.cancel());
+        overlay.remove();
+        if (hiddenSource) source.classList.remove("quiz-reset-origin");
+      };
+      signal.addEventListener("abort",cleanup,{once:true});
+      const blockScroll = event => event.preventDefault();
+      overlay.addEventListener("wheel",blockScroll,{passive:false,signal});
+      overlay.addEventListener("touchmove",blockScroll,{passive:false,signal});
+      window.addEventListener("keydown",event => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        endQuizSession();
+      },{capture:true,signal});
+
+      const play = (el,keyframes,duration,easing="ease-out",fill="forwards") =>
+        el.animate(keyframes,{duration,easing,fill}).finished.catch(()=>{});
+      try {
+        const home = dock();
+        source.classList.add("quiz-reset-origin");
+        hiddenSource = true;
+        await Promise.all([
+          play(veil,[{opacity:0},{opacity:1}],compact ? 140 : 400),
+          play(pill,compact ? [{opacity:0},{opacity:1}]
+            : [{transform:home,opacity:.9},{transform:"none",opacity:1}],compact ? 140 : 460,
+            "cubic-bezier(.18,.85,.25,1)")
+        ]);
+        if (signal.aborted) return;
+        overlay.dataset.stage = "count";
+        for (let n=QUIZ_MAX_MISTAKES-1;n>=0;n--) {
+          const outgoing = wheel.firstElementChild, incoming = document.createElement("span");
+          incoming.textContent = n;
+          wheel.append(incoming);
+          const duration = compact ? 150 : 245;
+          await Promise.all([
+            play(outgoing,compact ? [{opacity:1},{opacity:0}] : [{transform:"translateY(0)",opacity:1},{transform:"translateY(100%)",opacity:0}],duration),
+            play(incoming,compact ? [{opacity:0},{opacity:1}] : [{transform:"translateY(-100%)",opacity:0},{transform:"translateY(0)",opacity:1}],duration)
+          ]);
+          if (signal.aborted) return;
+          outgoing.remove();
+          incoming.getAnimations().forEach(animation=>animation.cancel());
+          // Let the settled digit read clearly before rolling the next one.
+          await play(incoming,[{opacity:1},{opacity:1}],n === 0 ? 150 : 90,"linear","none");
+          if (signal.aborted) return;
+        }
+        if (review.voiceEnd) await review.voiceEnd;
+        if (signal.aborted) return;
+        overlay.dataset.stage = "return";
+        const target = dock();
+        await Promise.all([
+          play(veil,[{opacity:1},{opacity:0}],compact ? 180 : 570,"ease-in-out"),
+          play(pill,compact ? [{opacity:1},{opacity:0}]
+            : [{transform:"none",opacity:1},{transform:target,opacity:.95}],compact ? 180 : 650,
+            "cubic-bezier(.35,0,.18,1)")
+        ]);
+      } finally {
+        signal.removeEventListener("abort",cleanup);
+        cleanup();
+      }
+    }
+
+    function beginQuizReview(question,feedback,pronounce) {
+      stopQuizReview();
+      const review = {controller:new AbortController(), started:performance.now(), settled:false};
+      quizReview = review;
+      const current = () => quizReview === review && state.activeTab === "practice" &&
+        ui.practiceMode === "quiz" && ui.quizFeedback === feedback;
+      const showReset = () => review.resetAnimation ??= (async () => {
+        // Let the last +1 register before the same counter becomes the reset animation.
+        const wait = Math.max(0,690 - (performance.now() - review.started));
+        const signal = review.controller.signal;
+        if (wait && !motionPreference.matches && !signal.aborted) await new Promise(resolve => {
+          const finish = () => {
+            clearTimeout(timer);
+            signal.removeEventListener("abort",finish);
+            resolve();
+          };
+          const timer = setTimeout(finish,wait);
+          signal.addEventListener("abort",finish,{once:true});
+        });
+        if (current() && !signal.aborted) await animateQuizGameOver(review,feedback.reason);
+      })().catch(()=>{});
+      const done = () => {
+        if (!current() || review.settled) return;
+        review.settled = true;
+        review.releaseVoice?.();
+        clearTimeout(review.timer);
+        const delay = Math.max(280,1100 - (performance.now() - review.started));
+        const advance = () => {
+          if (!current() || document.hidden || review.finalizing) return;
+          if (!feedback.gameOver) return startQuizQuestion(true);
+          review.finalizing = true;
+          showReset().then(() => {
+            if (current()) startQuizQuestion(true);
+          });
+        };
+        review.timer = setTimeout(() => {
+          if (!current()) return;
+          if (document.hidden) {
+            document.addEventListener("visibilitychange",advance,{signal:review.controller.signal});
+          } else advance();
+        },delay);
+      };
+      if (!pronounce && document.hidden) return done();
+      const spoken = fullGermanWord(question);
+      const localSpeech = async () => {
+        // The Android WebView uses the device TTS bridge, not the desktop loopback route.
+        if (window.androidBase) return done();
+        try {
+          const response = await fetch("/api/quiz-pronunciation",{method:"POST",
+            headers:{"Content-Type":"application/json","X-Deutsch-Quiz-Speech":"1"},
+            body:JSON.stringify({text:spoken}),signal:review.controller.signal});
+          if (!response.ok) throw new Error("No local pronunciation");
+          const clip = await response.blob();
+          if (!current() || review.settled) return;
+          review.url = URL.createObjectURL(clip);
+          review.audio = new Audio(review.url);
+          review.audio.onended = review.audio.onerror = done;
+          await review.audio.play();
+        } catch { done(); }
+      };
+      review.timer = setTimeout(done,12000);
+      let speechStarted = false;
+      const speak = () => {
+        if (!current() || review.settled || speechStarted) return;
+        speechStarted = true;
+        clearTimeout(review.cueTimer);
+        if (feedback.gameOver) {
+          if (document.hidden) return done();
+          review.voiceEnd = new Promise(resolve => {
+            review.releaseVoice = resolve;
+            review.controller.signal.addEventListener("abort",resolve,{once:true});
+          });
+          showReset();
+          try {
+            // Fixed German announcements rendered offline with Piper / Thorsten high.
+            const clip = feedback.reason === "skip" ? "quiz-timeout-de" : "quiz-three-errors-de";
+            review.audio = new Audio(`assets/${clip}.wav`);
+            review.audio.onended = review.audio.onerror = done;
+            review.audio.play().catch(done);
+          } catch { done(); }
+          return;
+        }
+        if (!pronounce) return done();
+        const synth = window.speechSynthesis;
+        try {
+          const german = (synth?.getVoices() || []).filter(voice => /^de(?:-|_|$)/i.test(voice.lang));
+          const voice = german.find(voice => voice.localService) || german[0];
+          if ((voice || window.androidBase) && window.SpeechSynthesisUtterance) {
+            stopGermanSpeech();
+            const utter = new SpeechSynthesisUtterance(spoken);
+            review.utter = utter;
+            utter.lang = "de-DE";
+            utter.rate = state.speechRate || 1;
+            if (voice) utter.voice = voice;
+            utter.onend = () => { review.utter = null; done(); };
+            utter.onerror = () => {
+              review.utter = null;
+              if (current() && !review.settled) localSpeech();
+            };
+            synth.speak(utter);
+          } else localSpeech();
+        } catch {
+          review.utter = null;
+          localSpeech();
+        }
+      };
+      const cue = feedback.reason === "skip" ? feedback.gameOver ? "quizSkipOver" : "quizSkip"
+        : feedback.gameOver ? "quizOver" : feedback.record ? "quizRecord" : feedback.ok ? "quizCorrect" : "quizWrong";
+      const playCue = () => {
+        if (!current() || review.settled || speechStarted) return;
+        clearTimeout(review.cueTimer);
+        review.cueBus = playInterfaceCue(cue,speak);
+        if (!review.cueBus) return speak();
+        // Wait for the last actual note, with a fallback if the audio engine stops notifying.
+        const length = Math.max(...interfaceCues[cue].notes.map(([,at,duration])=>at+duration));
+        review.cueTimer = setTimeout(speak,Math.ceil(length*1000)+130);
+      };
+      if (!cueEnabled(cue)) return speak();
+      if (effectsContext?.state === "running") playCue();
+      else {
+        review.cueTimer = setTimeout(speak,180);
+        unlockInterfaceAudio().then(ready => ready ? playCue() : speak());
+      }
+    }
+    window.addEventListener("pagehide",stopQuizReview);
+    window.addEventListener("pageshow",event => {
+      if (event.persisted && state.activeTab === "practice" && ui.practiceMode === "quiz" && ui.quizFeedback) {
+        renderQuizUpdate("quiz-start");
+      }
+    });
+
+    function syncAndroidQuizFocus(root, previousHeight) {
+      if (!document.documentElement.hasAttribute("data-android-app")) return;
+      const panel = root.querySelector(".practice-quiz-panel");
+      const dialog = root.querySelector(".android-quiz-focus");
+      if (panel?.dataset.quizRunning !== "true") {
+        if (dialog) {
+          if (panel) dialog.replaceWith(panel);
+          else dialog.remove();
+          root.querySelector(".android-quiz-spacer")?.remove();
+          panel?.querySelector('[data-action="quiz-start"]')?.focus({preventScroll:true});
+        }
+        return;
+      }
+      if (dialog) return; // Keep the backdrop and focus scope alive between questions.
+      const focus = document.createElement("dialog");
+      focus.className = "android-quiz-focus";
+      focus.setAttribute("aria-label","Tezkor test");
+      focus.addEventListener("cancel",event => {
+        event.preventDefault();
+        endQuizSession();
+      });
+      const spacer = document.createElement("div");
+      spacer.className = "android-quiz-spacer";
+      spacer.setAttribute("aria-hidden","true");
+      spacer.style.blockSize = `${previousHeight || panel.offsetHeight}px`;
+      const leave = document.createElement("button");
+      leave.type = "button";
+      leave.className = "android-quiz-leave";
+      leave.dataset.action = "quiz-exit";
+      leave.lang = "de";
+      leave.textContent = "Spiel verlassen";
+      panel.before(spacer,focus);
+      focus.append(panel,leave);
+      focus.showModal();
+    }
+
+    function releaseAndroidQuizFocus(dialog,board) {
+      const spacer = board.querySelector(".android-quiz-spacer");
+      const ready = document.createElement("template");
+      ready.innerHTML = renderExtraPracticeModes();
+      const next = ready.content.firstElementChild;
+      next.dataset.quizTransition = "question";
+      (spacer || dialog).before(next);
+      spacer?.remove();
+
+      const finish = () => {
+        dialog.remove();
+        next.querySelector('[data-action="quiz-start"]')?.focus({preventScroll:true});
+      };
+      if (motionPreference.matches) {
+        finish();
+      } else {
+        // The ready view is already behind the open dialog, so it appears as the blur clears.
+        dialog.dataset.quizClosing = "";
+        const fallback = setTimeout(finish,620);
+        dialog.addEventListener("animationend",event => {
+          if (event.target !== dialog || event.animationName !== "android-quiz-dismiss") return;
+          clearTimeout(fallback);
+          finish();
+        });
+      }
+      window.lucide?.createIcons();
+      rememberWorkspace();
+    }
+
+    function animateQuizTimeChange(panel,feedback) {
+      const clock = panel.querySelector(".practice-quiz-clock");
+      const tag = clock?.querySelector(".practice-quiz-bonus");
+      const timer = clock?.querySelector("[data-quiz-seconds]");
+      const fill = clock?.querySelector("[data-quiz-fill]");
+      if (!tag || !timer || !fill) return;
+
+      const from = Math.max(0,feedback.remaining);
+      const to = Math.max(0,from + feedback.bonus - feedback.penalty);
+      const paint = value => {
+        timer.textContent = quizCountdown(value);
+        fill.style.transform = `scaleX(${Math.min(1,value / feedback.limit)})`;
+        clock.dataset.urgent = String(value <= 2000);
+      };
+      if (motionPreference.matches || !tag.animate) {
+        paint(to);
+        return;
+      }
+      const start = tag.getBoundingClientRect(), target = timer.getBoundingClientRect();
+      const dx = target.left + target.width / 2 - start.left - start.width / 2;
+      const dy = target.top + target.height / 2 - start.top - start.height / 2;
+      const active = () => clock.isConnected && ui.quizFeedback === feedback;
+      const finish = tag.animate([
+        {transform:"translate(0,0) scale(.82)",opacity:0,offset:0},
+        {transform:`translate(${dx * .24}px,${dy * .3 - 10}px) scale(1.05)`,opacity:1,offset:.28},
+        {transform:`translate(${dx * .8}px,${dy - 7}px) scale(.9)`,opacity:1,offset:.78},
+        {transform:`translate(${dx}px,${dy}px) scale(.45)`,opacity:0,offset:1}
+      ],{duration:460,easing:"cubic-bezier(.2,.7,.38,1)",fill:"forwards"});
+      finish.finished.then(() => {
+        if (!active()) return;
+        timer.animate([{color:getComputedStyle(tag).color,transform:"scale(1.18)"},{transform:"scale(1)"}],
+          {duration:330,easing:"ease-out"});
+        const started = performance.now();
+        const count = now => {
+          if (!active()) return;
+          const t = Math.max(0,Math.min(1,(now - started) / 320));
+          paint(from + (to - from) * (1 - (1 - t) ** 3));
+          if (t < 1) requestAnimationFrame(count);
+        };
+        requestAnimationFrame(count);
+      },()=>{});
+    }
+
+    function renderQuizUpdate(action) {
+      const panel = document.querySelector(".practice-quiz-panel");
+      if (!panel) return render();
+      const dialog = panel.closest(".android-quiz-focus");
+      const board = dialog?.parentElement || panel.parentElement;
+      if (dialog && action === "quiz-exit") return releaseAndroidQuizFocus(dialog,board);
+      const height = action === "quiz-start" && !dialog ? panel.offsetHeight : 0;
+      const focus = panel.contains(document.activeElement);
+      const button = activeSpeechSession?.button;
+      if (button && panel.contains(button)) stopGermanSpeech();
+      // Keep the surrounding view, filters, and scroll position mounted between rounds.
+      panel.outerHTML = renderExtraPracticeModes();
+      syncAndroidQuizFocus(board,height);
+      const next = board.querySelector(".practice-quiz-panel");
+      if (next) {
+        next.dataset.quizTransition = action === "quiz-pick" ? "result" : "question";
+        if (action === "quiz-pick" && ui.quizFeedback) animateQuizTimeChange(next,ui.quizFeedback);
+        const focusTarget = action === "quiz-pick" ? "[data-quiz-result]"
+          : action === "quiz-exit" ? '[data-action="quiz-start"]'
+          : action === "quiz-direction" ? '[data-action="quiz-direction"][aria-pressed="true"]'
+          : '[data-action="quiz-pick"]:enabled';
+        if (focus) next.querySelector(focusTarget)?.focus({preventScroll:true});
+        window.lucide?.createIcons();
+      }
+      rememberWorkspace();
+      syncQuizClock(board);
+    }
+
     function renderPracticeUpdate(action, dropPosition) {
       const motion = !motionPreference.matches;
       const moveTokens = motion && ["sb-pick","sb-remove","sb-hint","sb-clear","sb-reorder"].includes(action);
@@ -4654,7 +5498,6 @@
       if (focused?.dataset.action === action) {
         const focusAfter = {
           "art-guess":"art-next", "art-next":"art-guess",
-          "quiz-pick":"quiz-next", "quiz-next":"quiz-pick",
           "fc-rate":"fc-flip-button", "srs-rate":"srs-flip-button"
         }[action];
         let target;
@@ -4688,10 +5531,10 @@
         play(".card-stage",action === "fc-prev" ? "card-back" : "card-forward");
         play(".card-meta, .practice-heading > span","count");
         if (action === "srs-rate") play(".practice-panel > p","in");
-      } else if (["art-next","quiz-next","spell-next","sb-next","match-restart"].includes(action)) {
+      } else if (["art-next","spell-next","sb-next","match-restart"].includes(action)) {
         play(".practice-prompt, .practice-match-column","in");
-        play(".practice-articles > button, .practice-quiz > button, .practice-tokens","options");
-      } else if (action === "art-guess" || action === "quiz-pick") {
+        play(".practice-articles > button, .practice-tokens","options");
+      } else if (action === "art-guess") {
         play('[data-result="correct"]',"success");
         play('[data-result="wrong"]',"error");
       } else if (action.startsWith("match-pick-")) {
@@ -4707,7 +5550,7 @@
         if (typeof ui.sbFeedback?.ok === "boolean")
           play(".practice-built",ui.sbFeedback.ok ? "success" : "error");
       }
-      if (["art-guess","quiz-pick","match-pick-de","match-pick-uz","spell-check","spell-hint","sb-hint","sb-check"].includes(action)) {
+      if (["art-guess","match-pick-de","match-pick-uz","spell-check","spell-hint","sb-hint","sb-check"].includes(action)) {
         play(".practice-feedback","in");
         play(".practice-note, .practice-round-actions button:not([hidden])","detail");
       }
@@ -6425,9 +7268,31 @@
         nextSpellWord();
         renderPracticeUpdate(action);
         document.getElementById("spell-answer-input")?.focus({preventScroll:true});
-      } else if (action === "quiz-next") {
+      } else if (action === "quiz-direction") {
+        const direction = actionEl.dataset.direction;
+        if (ui.practiceMode !== "quiz" || quizDeadline !== null || ui.quizFeedback ||
+            !["de-uz","uz-de"].includes(direction) || ui.quizDirection === direction) return;
+        ui.quizDirection = direction;
         nextQuizWord();
-        renderPracticeUpdate(action);
+        const filter = document.getElementById("game-quiz-direction");
+        for (const input of filter?.querySelectorAll("input") || []) {
+          input.checked = input.value === direction;
+          if (input.checked) filter.querySelector("summary strong").textContent = input.parentElement.textContent.trim();
+        }
+        renderQuizUpdate(action);
+      } else if (action === "quiz-history-open") {
+        openQuizHistory(actionEl);
+      } else if (action === "quiz-history-more") {
+        const list = actionEl.previousElementSibling;
+        const offset = quizHistoryVisible;
+        quizHistoryVisible += QUIZ_HISTORY_PAGE;
+        list.insertAdjacentHTML("beforeend",quizHistoryMarkup(quizHistoryVisible,offset));
+        list.children[offset]?.focus();
+        if (quizHistoryVisible >= quizHistory.size) actionEl.remove();
+      } else if (action === "quiz-start") {
+        startQuizQuestion(false);
+      } else if (action === "quiz-exit") {
+        endQuizSession();
       } else if (action === "open-mastery-quiz") {
         openMasteryQuiz(Number(actionEl.dataset.lesson));
       } else if (action === "mq-pick") {
@@ -6584,14 +7449,7 @@
         resetBuilder();
         renderPracticeUpdate(action);
       } else if (action === "quiz-pick") {
-        const question = ui.quizCurrent, picked = actionEl.dataset.wid;
-        if (!question || ui.quizFeedback || !ui.quizOptions.some(option=>option.id === picked)) return;
-        const ok = picked === question.id;
-        ui.quizStreak = ok ? ui.quizStreak + 1 : 0;
-        ui.quizFeedback = {ok,picked,text:ok ? "To‘g‘ri javob." : "To‘g‘ri javob ajratib ko‘rsatildi."};
-        markPracticeAnswer(question,ok);
-        playAnswerCue(ok);
-        renderPracticeUpdate(action);
+        finishQuizRound(actionEl.dataset.wid);
       } else if (action === "export-vocab") {
         const data = JSON.stringify(getAllWords(), null, 2);
         const blob = new Blob([data], { type: "application/json" });
@@ -6624,6 +7482,7 @@
       } else if (action === "toggle-practice-filters") {
         ui.practiceFiltersOpen = !ui.practiceFiltersOpen;
         actionEl.setAttribute("aria-expanded",String(ui.practiceFiltersOpen));
+        rememberPracticeEcoFilters();
       } else if (action === "set-practice-mode") {
         ui.practiceMode = actionEl.dataset.mode;
         render();
@@ -6864,7 +7723,7 @@
       else if (e.target.matches("input[data-filter-group]")) {
         const input = e.target, group = input.dataset.filterGroup;
         const key = cardFilters[group] || gameControls[group];
-        if (!key) return;
+        if (!key || key === "quizDirection" && (quizDeadline !== null || ui.quizFeedback)) return;
         const box = input.closest("details"), controls = [...box.querySelectorAll("input")];
         const hasAll = controls.some(el=>el.value === "all");
         let values = controls.filter(el=>el.checked && el.value !== "all").map(el=>el.value);
@@ -6894,6 +7753,14 @@
     // PC Keyboard Shortcuts
     document.addEventListener("keydown", (e) => {
       if (e.defaultPrevented || e.target.closest?.("#speech-captions, #text-menu") || e.shiftKey && e.key.startsWith("Arrow")) return;
+      if (document.querySelector(".quiz-history-dialog[open]")) return;
+      const quizFocus = document.querySelector(".android-quiz-focus[open]");
+      if (quizFocus?.hasAttribute("data-quiz-closing")) { e.preventDefault(); return; }
+      if (quizFocus && (e.key === "Escape" || e.key === "?" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k"))) {
+        e.preventDefault();
+        if (e.key === "Escape") endQuizSession();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         openGlobalSearch();
@@ -7130,6 +7997,24 @@
       });
     }
 
+    async function commitLibraryImport(key, rows) {
+      // Store the proposed state first; do not tell the user an unsaved import succeeded.
+      if (!await persistImportRecovery({...state,[key]:rows}))
+        throw Error("Import saqlanmadi. Brauzer xotirasini tekshiring.");
+      state[key] = rows;
+      profileSync.update("state",state);
+    }
+
+    async function announceLibraryImport(key, items, matches, title) {
+      if (!profileSync.available) {
+        showToast(title + " Faqat shu brauzerda saqlandi. Eco uchun platformani start.sh orqali oching.", "warn");
+        return;
+      }
+      const sent = await profileSync.confirmLibraryEntries(key,items,matches);
+      showToast(title + (sent ? " Serverda tasdiqlandi. Eco orqali telefonga ham o‘tadi."
+        : " Brauzerda saqlandi, lekin server tasdiqlamadi. Eco sinxronlanishi hali yakunlanmadi."),sent?"success":"warn");
+    }
+
     // Schedule Lesson Import Handler
     document.getElementById("load-sample-json-btn").addEventListener("click", () => {
       const nextId = Number(getAllLessons().at(-1).id) + 1;
@@ -7156,13 +8041,16 @@
       document.getElementById("schedule-paste-input").value = JSON.stringify(sample, null, 2);
     });
 
-    document.getElementById("import-schedule-lesson-btn").addEventListener("click", () => {
+    document.getElementById("import-schedule-lesson-btn").addEventListener("click", async (event) => {
+      const button=event.currentTarget;
+      if (button.disabled) return;
+      button.disabled=true;
       const raw = document.getElementById("schedule-paste-input").value;
       try {
         const importedLessons = parseScheduleLessonText(raw);
         const lessons = new Map(state.customLessons.map(lesson => [Number(lesson.id),lesson]));
         for (const lesson of importedLessons) lessons.set(lesson.id,lesson);
-        state.customLessons = [...lessons.values()];
+        await commitLibraryImport("customLessons",[...lessons.values()]);
         const addedWords = importedLessons.reduce((count,lesson) => count + lesson.words.length,0);
         invalidatePracticeCaches();
         state.selectedLessonId = importedLessons.at(-1).id;
@@ -7172,18 +8060,21 @@
         saveState();
         document.getElementById("schedule-paste-input").value = "";
         closeAllModals();
-        showToast(`${importedLessons.length} ta dars va ${addedWords} ta so'z muvaffaqiyatli qo'shildi!`, "success");
         render();
+        await announceLibraryImport("customLessons",importedLessons,(a,b)=>lessonContentKey(a)===lessonContentKey(b),
+          `${importedLessons.length} ta dars va ${addedWords} ta so‘z import qilindi.`);
       } catch (err) {
         showToast(err instanceof SyntaxError ? "JSON formatini tekshiring." :
           err.message || "Dars matnini o‘qib bo‘lmadi.", "error");
-      }
+      } finally { button.disabled=false; }
     });
 
     // Bulk Words Import (CSV or JSON — supports 3,000+ words cleanly)
-    document.getElementById("import-bulk-words-btn").addEventListener("click", () => {
+    document.getElementById("import-bulk-words-btn").addEventListener("click", async (event) => {
+      const button=event.currentTarget;
       const raw = document.getElementById("bulk-words-input").value.trim();
-      if (!raw) return;
+      if (!raw || button.disabled) return;
+      button.disabled=true;
       try {
         DeutschImportGuard.checkSize(raw,'words');
         const candidate=DeutschImportGuard.candidate(raw);
@@ -7235,16 +8126,16 @@
           showToast("Yaroqli so'zlar topilmadi.", "warn");
           return;
         }
-        state.customWords = [...newWords, ...state.customWords];
+        await commitLibraryImport("customWords",[...newWords, ...state.customWords]);
         invalidatePracticeCaches();
         saveState();
         document.getElementById("bulk-words-input").value = "";
         closeAllModals();
-        showToast(`${newWords.length} ta yangi so'z bazaga qo'shildi!`, "success");
         render();
+        await announceLibraryImport("customWords",newWords,(a,b)=>a.id===b.id,`${newWords.length} ta so‘z import qilindi.`);
       } catch (e) {
         showToast(e instanceof SyntaxError ? "JSON formatini tekshiring." : e.message || "Importda xatolik.", "error");
-      }
+      } finally { button.disabled=false; }
     });
 
     document.getElementById("restore-lesson13-import-btn").addEventListener("click", async (event) => {

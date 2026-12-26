@@ -29,66 +29,74 @@
         <receiver android:name=".DailyWidget" android:exported="false" android:label="Kun so‘zi">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
                 <action android:name="android.intent.action.TIME_SET"/>
                 <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
             </intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/study_widget"/>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_daily"/>
         </receiver>
         <receiver android:name=".FlashcardsWidget" android:exported="false" android:label="Fleshkartalar">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
                 <action android:name="android.intent.action.TIME_SET"/>
                 <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
             </intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/study_widget"/>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_flash"/>
         </receiver>
         <receiver android:name=".ArticlesWidget" android:exported="false" android:label="Artikllar">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
                 <action android:name="android.intent.action.TIME_SET"/>
                 <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
             </intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/study_widget"/>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_article"/>
         </receiver>
         <receiver android:name=".MatchWidget" android:exported="false" android:label="Juftlik topish">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
                 <action android:name="android.intent.action.TIME_SET"/>
                 <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
             </intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/study_widget"/>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_match"/>
         </receiver>
         <receiver android:name=".SpellWidget" android:exported="false" android:label="Yozib yodlash">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
                 <action android:name="android.intent.action.TIME_SET"/>
                 <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
             </intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/study_widget"/>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_spell"/>
         </receiver>
         <receiver android:name=".QuizWidget" android:exported="false" android:label="Tezkor test">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
                 <action android:name="android.intent.action.TIME_SET"/>
                 <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
             </intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/study_widget"/>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_quiz"/>
         </receiver>
         <receiver android:name=".SrsWidget" android:exported="false" android:label="SRS takrorlash">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
                 <action android:name="android.intent.action.TIME_SET"/>
                 <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
             </intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/study_widget"/>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_srs"/>
         </receiver>
         <receiver android:name=".BuilderWidget" android:exported="false" android:label="Gap konstruktori">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
                 <action android:name="android.intent.action.TIME_SET"/>
                 <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
             </intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/study_widget"/>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_builder"/>
         </receiver>
     </application>
 </manifest>

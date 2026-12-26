@@ -12,26 +12,84 @@
     const low=Math.min(anchor,offset);
     return offset-low>=24?{tucked:true,anchor:offset}:{tucked,anchor:low};
   }
-  function phoneScrollFade(root){
+  function phoneScrollFade(root,top,bottom){
     const fade=document.createElement('div');
     fade.id='phone-scroll-fade';
     fade.setAttribute('aria-hidden','true');
     document.body.append(fade);
-    let frame=0;
-    const update=()=>{
+    let frame=0, edgeDirty=true, max=0, anchor=scrollY, lastOffset=scrollY, tucked=false;
+    let topShown,bottomShown, idleTimer=0, lastMotion=-Infinity;
+    let toolbarMove;
+    const viewport=document.scrollingElement;
+    function hideAfterMotion(){
+      idleTimer=0;
+      const left=165-(performance.now()-lastMotion);
+      if(left>0)idleTimer=setTimeout(hideAfterMotion,Math.ceil(left));
+      else document.body.classList.remove('phone-scroll-active');
+    }
+    function setBars(hidden,y=scrollY){
+      anchor=y;
+      if(tucked===hidden)return;
+      // The sticky toolbar reflows at most once per change. Animate its visual
+      // translation rather than animating the sticky top value on every frame.
+      const toolbar=!reducePhoneMotion.matches && innerHeight>=630 &&
+        !document.body.classList.contains('phone-typing') &&
+        root.dataset.motionView==='vocab'
+        ? root.querySelector('.phone-vocab-toolbar:not(.phone-vocab-filters-open)') : null;
+      const oldTop=toolbar?.getBoundingClientRect().top;
+      toolbarMove?.cancel();
+      tucked=hidden;
+      top.classList.toggle('phone-tucked',hidden);
+      bottom.classList.toggle('phone-tucked',hidden);
+      if(toolbar?.animate && Number.isFinite(oldTop)){
+        const distance=oldTop-toolbar.getBoundingClientRect().top;
+        if(Math.abs(distance)>2 && Math.abs(distance)<110){
+          toolbarMove=toolbar.animate([{transform:'translateY('+distance+'px)'},{transform:'translateY(0)'}],
+            {duration:240,easing:'cubic-bezier(.22,.68,.25,1)'});
+        }
+      }
+    }
+    function update(){
       frame=0;
-      const page=document.scrollingElement;
-      if(!page)return;
-      const offset=Math.max(0,page.scrollTop);
-      fade.classList.toggle('can-fade-top',offset>4);
-      fade.classList.toggle('can-fade-bottom',page.scrollHeight-page.clientHeight-offset>5);
-    };
+      if(!viewport)return;
+      const offset=Math.max(0,viewport.scrollTop);
+      if(edgeDirty){
+        max=Math.max(0,viewport.scrollHeight-viewport.clientHeight);
+        edgeDirty=false;
+      }
+      const showTop=offset>4, showBottom=max-offset>5;
+      const muted=restoringPlace||document.body.classList.contains('phone-typing');
+      const next=phoneBarScroll(tucked,anchor,offset,muted);
+      if(offset!==lastOffset && !muted){
+        lastMotion=performance.now();
+        if(!idleTimer){
+          document.body.classList.add('phone-scroll-active');
+          idleTimer=setTimeout(hideAfterMotion,165);
+        }
+      }
+      lastOffset=offset;
+      if(showTop!==topShown){topShown=showTop;fade.classList.toggle('can-fade-top',showTop);}
+      if(showBottom!==bottomShown){bottomShown=showBottom;fade.classList.toggle('can-fade-bottom',showBottom);}
+      if(next.tucked!==tucked)setBars(next.tucked,offset);else anchor=next.anchor;
+    }
     const schedule=()=>{if(!frame)frame=requestAnimationFrame(update);};
+    const invalidate=()=>{edgeDirty=true;schedule();};
     window.addEventListener('scroll',schedule,{passive:true});
-    window.addEventListener('resize',schedule,{passive:true});
-    if(typeof ResizeObserver==='function')new ResizeObserver(schedule).observe(root);
+    window.addEventListener('resize',invalidate,{passive:true});
+    if(typeof ResizeObserver==='function'){
+      const geometry=new ResizeObserver(invalidate);
+      geometry.observe(root);
+      geometry.observe(document.body);
+    }
+    for(const panel of [top,bottom])panel.addEventListener('focusin',()=>setBars(false));
+    document.addEventListener('visibilitychange',()=>{
+      if(document.hidden){
+        clearTimeout(idleTimer);idleTimer=0;
+        document.body.classList.remove('phone-scroll-active');
+      }else invalidate();
+    });
     schedule();
-    return schedule;
+    return {invalidate,reset:()=>setBars(false)};
   }
   function animatePhonePane(node){
     if(!node?.animate || reducePhoneMotion.matches || document.hidden || document.body.classList.contains('phone-typing'))return;
@@ -216,7 +274,7 @@
       cancelAnimationFrame(frame);frame=0;
       return ready;
     }
-    function close(kinds=[]){
+    function close(kinds=[],syncFinished=false){
       status.dataset.phase='closing';
       settlePage(0,-34);
       const closeMs=reducePhoneMotion.matches ? 0 : refreshCloseMs;
@@ -225,8 +283,8 @@
         if(settleFrame) { requestAnimationFrame(afterSettle); return; }
         hide=setTimeout(()=>{
           status.hidden=true;working=false;
-          if(kinds.length && !document.hidden) requestAnimationFrame(()=>{
-            if(!working && status.hidden && !document.hidden) window.studyTransferFeedback?.afterPull(kinds);
+          if(syncFinished) requestAnimationFrame(()=>{
+            if(!working && status.hidden) window.studyTransferFeedback?.afterPull(kinds);
           });
         },closeMs);
       };
@@ -245,31 +303,27 @@
       status.dataset.phase='loading';
       settlePage(refreshGap,29);
       label.textContent='Sinxronlanmoqda…';
-      const feedback=swiped ? window.studyTransferFeedback : null;
-      const checkpoint=feedback?.videoCheckpoint();
+      window.studyTransferFeedback?.holdPull?.();
       let outcome, kinds=[];
       try {
-        const sync=profileSync.refreshPhone().then(result=>({result,
-          video:feedback?.completedLargeVideo(checkpoint,feedback.videoCheckpoint())}));
-        const [{result,video}]=await Promise.all([sync,new Promise(resolve=>setTimeout(resolve,600))]);
+        const [result]=await Promise.all([profileSync.refreshPhone(),new Promise(resolve=>setTimeout(resolve,600))]);
         outcome=result.status;
-        if(feedback && (outcome==='updated'||outcome==='unchanged')) {
-          kinds=[...new Set([...(Array.isArray(result.waveKinds) ? result.waveKinds : []),...(video ? ['video'] : [])])];
-          if(video && outcome==='unchanged')outcome='updated';
-        }
+        if(swiped && Array.isArray(result.waveKinds))kinds=result.waveKinds;
       } catch {}
       const offline=outcome==='offline'||outcome==='unpaired';
-      const success=outcome==='updated'||outcome==='unchanged';
+      const success=['updated','unchanged','synced'].includes(outcome);
       status.dataset.phase=offline?'offline':'result';
       label.textContent=({
-        updated:'Darslar va ma’lumotlar yangilandi',
-        unchanged:'Yangi ma’lumot yo‘q',
+        updated:'Ma’lumotlar sinxronlandi',
+        synced:'Ma’lumotlar ikki tomonga sinxronlandi',
+        pending:'Qolgan fayllar fon rejimida sinxronlanadi',
+        unchanged:'Yuboriladigan yoki yuklanadigan yangi ma’lumot yo‘q',
         unpaired:'Eco tizimi ulanmagan · QR kod bilan ulaning',
         offline:'Eco tizimi ulanmagan',
         busy:'Ilova tayyor bo‘lgach, yana urinib ko‘ring',
         storage:'Yangilandi, lekin telefonga saqlanmadi'
       })[outcome]||'Sinxronlanmadi. Ulanishni tekshirib, qayta urinib ko‘ring';
-      hide=setTimeout(()=>close(kinds),success?420:1250);
+      hide=setTimeout(()=>close(kinds,true),success?420:1250);
     }
     const atTop=()=>viewport && viewport.scrollTop<=1;
     document.addEventListener('touchstart',e=>{
@@ -353,7 +407,6 @@
       <strong></strong>
       <button data-search aria-label="Qidiruv">${icon('search')}</button>
       <button data-voices aria-label="Nemischa ovozni tanlash">${icon('audio-lines')}</button>
-      <button data-phone-guide aria-label="Qo‘llanma" title="Qo‘llanma">${icon('circle-help')}</button>
       <button data-theme aria-label="Rang rejimi">${icon('sun-moon')}</button>
       <button data-add aria-label="Dars qo‘shish">${icon('plus')}</button>`);
     top.id='phone-header';
@@ -370,7 +423,6 @@
     top.querySelector('strong').after(document.getElementById('focus-timer-dock'));
     top.querySelector('[data-search]').onclick=()=>document.getElementById('global-search-btn').click();
     top.querySelector('[data-voices]').onclick=openVoices;
-    top.querySelector('[data-phone-guide]').onclick=()=>window.phoneGuide?.replay();
     top.querySelector('[data-theme]').onclick=()=>themeToggle.click();
     top.querySelector('[data-add]').onclick=()=>state.activeTab==='vocab'
       ? document.querySelector('#app-root [data-action=open-add-word]').click():androidLibrary();
@@ -389,34 +441,13 @@
       }
     });
     const root=document.getElementById('app-root');
-    const scheduleEdgeFade=phoneScrollFade(root);
+    const scrollChrome=phoneScrollFade(root,top,bottom);
     mountPhoneRefresh(root,top,sub,bottom);
-    let lastTab, anchor=scrollY, tucked=false;
-    function setBars(hidden, y=scrollY){
-      anchor=y;
-      if(tucked===hidden)return;
-      tucked=hidden;
-      top.classList.toggle('phone-tucked',hidden);
-      bottom.classList.toggle('phone-tucked',hidden);
-    }
-    // Coalesce scroll events and use separate enter/exit thresholds so
-    // small touch reversals can't repeatedly restart both rails.
-    let barFrame=0;
-    window.addEventListener('scroll',()=>{
-      if(barFrame)return;
-      barFrame=requestAnimationFrame(()=>{
-        barFrame=0;
-        const y=Math.max(0,scrollY);
-        const next=phoneBarScroll(tucked,anchor,y,restoringPlace||document.body.classList.contains('phone-typing'));
-        if(next.tucked!==tucked)setBars(next.tucked,y);
-        else anchor=next.anchor;
-      });
-    },{passive:true});
-    for(const panel of [top,bottom])panel.addEventListener('focusin',()=>setBars(false));
+    let lastTab;
     function sync(){
       const tab=root.dataset.motionView;
-      if(lastTab!==tab){lastTab=tab;setBars(false);}
-      scheduleEdgeFade();
+      if(lastTab!==tab){lastTab=tab;scrollChrome.reset();}
+      scrollChrome.invalidate();
       sub.hidden=!study[tab];
       top.querySelector('strong').textContent=tab==='dashboard'?'Deutsch B1':study[tab]||tabs.find(t=>t[0]===tab)?.[1]||'Deutsch B1';
       top.querySelector('[data-add]').setAttribute('aria-label',tab==='vocab'?'So‘z qo‘shish':'Dars qo‘shish');
@@ -519,6 +550,10 @@
   function syncWidgets(){
     clearTimeout(widgetTimer);
     if(!widgetsReady)return;
+    if(document.body.classList.contains('phone-scroll-active') && !document.hidden){
+      widgetTimer=setTimeout(syncWidgets,200);
+      return;
+    }
     const words=getAllWords().filter(w=>w.de&&w.uz).map(w=>[
       String(w.id),w.de,w.uz,hasPracticeArticle(w)?w.art:'',w.level||'Shaxsiy',
       wordDifficulty(w),state.srsMap?.[w.id]?.nextDate||''

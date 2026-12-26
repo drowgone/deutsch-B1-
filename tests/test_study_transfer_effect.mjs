@@ -143,13 +143,48 @@ test('unchanged large snapshots, edits with small deltas and theme changes stay 
   assert.equal(f.recorded.length,0);
 });
 
-test('large video must complete and transfer enough bytes during this swipe',()=>{
+test('background lesson plays from the lower right without a size floor, not for a re-read',async()=>{
   const f=setup({mobile:true});
-  const a={epoch:'x',count:2,bytes:100000};
-  assert.equal(f.feedback.completedLargeVideo(a,{epoch:'x',count:2,bytes:230000}),false);
-  assert.equal(f.feedback.completedLargeVideo(a,{epoch:'x',count:3,bytes:100050}),false);
-  assert.equal(f.feedback.completedLargeVideo(a,{epoch:'new',count:3,bytes:230000}),false);
-  assert.equal(f.feedback.completedLargeVideo(a,{epoch:'x',count:3,bytes:230000}),true);
+  const value={state:{customLessons:[{id:31,title:'Der Tag'}]}};
+  assert.equal(f.feedback.largeProfileKinds({state:{}},value).length,0);
+  const kinds=f.feedback.backgroundProfileKinds({state:{}},value);
+  assert.equal(kinds.join(','),'lesson');
+  assert.equal(f.feedback.backgroundProfileKinds(value,structuredClone(value)).length,0);
+  f.feedback.afterBackground(kinds);
+  assert.equal(f.recorded[0].style['--transfer-x'],'1188px');
+  assert.equal(f.recorded[0].style['--transfer-y'],'838px');
+  await f.run(1560);
+  assert.equal(f.notices[0].message,'Dars qo‘shildi.');
+});
+
+test('a real video completion and a swipe result keep separate origins and never overlap',async()=>{
+  const f=setup({mobile:true});
+  const epoch='12345678-1234-1234-aabc-000000000001';
+  f.feedback.videoReceipt(epoch+':0:0:0');
+  f.feedback.holdPull();
+  f.feedback.videoReceipt(epoch+':1:100000:1',true);
+  f.feedback.videoReceipt(epoch+':1:100000:1');
+  assert.equal(f.recorded.length,0);
+  f.feedback.afterPull(['lesson']);
+  assert.equal(f.recorded.length,1);
+  assert.equal(f.recorded[0].style['--transfer-x'],'600px');
+  await f.run(1560);
+  assert.equal(f.recorded.length,2);
+  assert.equal(f.recorded[1].style['--transfer-x'],'1188px');
+  assert.equal(f.recorded[1].style['--transfer-y'],'838px');
+  await f.run(1560);
+  f.feedback.videoReceipt(epoch+':1:100000:1',true);
+  assert.deepEqual(f.notices.map(n=>n.message),['Dars qo‘shildi.','Video qo‘shildi.']);
+});
+
+test('a native completion is not lost if the first polled receipt already saw it',async()=>{
+  const f=setup({mobile:true});
+  const marker='12345678-1234-1234-aabc-000000000001:1:100000:1';
+  f.feedback.videoReceipt(marker);
+  assert.equal(f.recorded.length,0);
+  f.feedback.videoReceipt(marker,true);
+  await f.run(1560);
+  assert.equal(f.notices[0].message,'Video qo‘shildi.');
 });
 
 test('Android reduced motion does not zoom the page or touch cards',async()=>{

@@ -1,0 +1,23 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:orientation="vertical" android:layout_width="match_parent" android:layout_height="match_parent" android:paddingStart="11dp" android:paddingEnd="11dp" android:paddingTop="7dp" android:paddingBottom="5dp" android:background="@drawable/widget_flash_light">
+<LinearLayout android:gravity="center_vertical" android:layout_width="match_parent" android:layout_height="28dp" android:orientation="horizontal">
+<TextView style="@style/WidgetType" android:id="@+id/w_mark" android:text="↕" android:textSize="15sp" android:layout_width="29dp" android:layout_height="24dp" android:gravity="center" android:textStyle="bold" android:maxLines="1" android:background="@drawable/widget_chip"/>
+<TextView style="@style/WidgetType" android:id="@+id/w_title" android:text="Fleshkartalar" android:textSize="13sp" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center_vertical" android:textStyle="bold" android:maxLines="1" android:paddingStart="6dp"/>
+<TextView style="@style/WidgetType" android:id="@+id/w_badge" android:text="A1" android:textSize="11sp" android:layout_width="28dp" android:layout_height="23dp" android:gravity="center" android:textStyle="bold" android:maxLines="1"/>
+<TextView style="@style/WidgetType" android:id="@+id/w_setup" android:text="⚙" android:textSize="18sp" android:layout_width="30dp" android:layout_height="match_parent" android:gravity="center" android:textStyle="normal" android:maxLines="1" android:contentDescription="Vidjet sozlamalari"/>
+</LinearLayout>
+<LinearLayout android:layout_marginTop="2dp" android:layout_marginBottom="3dp" android:paddingHorizontal="6dp" android:background="@drawable/widget_paper_light" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" android:id="@+id/w_canvas">
+<TextView style="@style/WidgetType" android:id="@+id/w_prompt" android:text="das Buch" android:textSize="29sp" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center" android:textStyle="bold" android:maxLines="2" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="12sp" android:autoSizeMaxTextSize="29sp" android:autoSizeStepGranularity="1sp"/>
+<TextView style="@style/WidgetType" android:id="@+id/w_detail" android:text="Avval javobni eslang" android:textSize="12sp" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:textStyle="normal" android:maxLines="1" android:layout_marginBottom="2dp"/>
+</LinearLayout>
+<LinearLayout android:gravity="center_vertical" android:layout_width="match_parent" android:layout_height="34dp" android:orientation="horizontal">
+<LinearLayout android:layout_width="0dp" android:layout_height="34dp" android:layout_weight="1" android:orientation="horizontal" android:id="@+id/w_row">
+<TextView style="@style/WidgetAction" android:id="@+id/w_one" android:text="Ag‘darish" android:textSize="14sp" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:textStyle="normal" android:maxLines="2" android:layout_marginEnd="4dp"/>
+<TextView style="@style/WidgetAction" android:id="@+id/w_two" android:text="" android:textSize="14sp" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:textStyle="normal" android:maxLines="2" android:visibility="gone" android:layout_marginEnd="4dp"/>
+<TextView style="@style/WidgetAction" android:id="@+id/w_three" android:text="" android:textSize="14sp" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:textStyle="normal" android:maxLines="2" android:visibility="gone" android:layout_marginEnd="4dp"/>
+</LinearLayout>
+<TextView style="@style/WidgetType" android:id="@+id/w_next" android:text="Keyingi →" android:textSize="12sp" android:layout_width="wrap_content" android:layout_height="28dp" android:gravity="center" android:textStyle="bold" android:maxLines="1" android:minWidth="44dp" android:paddingHorizontal="4dp"/>
+</LinearLayout>
+<LinearLayout android:layout_width="match_parent" android:layout_height="14dp" android:orientation="horizontal">
+<TextView style="@style/WidgetType" android:id="@+id/w_meta" android:text="Nemischa → o‘zbekcha" android:textSize="11sp" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center_vertical" android:textStyle="bold" android:maxLines="1"/>
+</LinearLayout>
+</LinearLayout>

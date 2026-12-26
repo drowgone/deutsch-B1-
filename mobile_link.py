@@ -28,12 +28,15 @@ ALLOWED = re.compile(
 lock = threading.Lock()
 ready = threading.Event()
 expires = 0
+qr_ticket = None
 candidates = {}
 MAX_CANDIDATES = 8
 devices = dict(list(json.loads((PAIR / "devices.json").read_text()).items())[:1]) if (PAIR / "devices.json").exists() else {}
 last_seen = {}
 connections = set()
-PAIR_ACTIONS = {"status", "open", "close", "approve", "reject", "revoke", "install"}
+PAIR_ACTIONS = {"status", "open", "restart", "close", "approve", "reject", "revoke", "install"}
+retired = {}
+enrollment_receipt = None
 fingerprint = ""
 
 
@@ -279,9 +282,90 @@ def save_devices(value):
     devices = value
 
 
+def revoke_device(identity, keep=None):
+    """Caller holds lock. Revoke pairing, not the shared study profile."""
+    global enrollment_receipt, expires, qr_ticket
+    save_devices({k: v for k, v in devices.items() if k != identity})
+    if enrollment_receipt and enrollment_receipt["id"] == identity:
+        enrollment_receipt = None
+    last_seen.pop(identity, None)
+    if not devices:
+        expires = 0
+        qr_ticket = None
+        clear_attempts(time.monotonic())
+        traffic.select(None)
+        for conn in connections:
+            if conn is not keep:
+                try:
+                    conn.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+
+def clear_attempts(now):
+    """Invalidate pending IDs, including discovery datagrams already in flight."""
+    for identity, deadline in list(retired.items()):
+        if deadline <= now:
+            del retired[identity]
+    for identity in candidates:
+        retired[identity] = now + 120
+    while len(retired) > 256:
+        del retired[next(iter(retired))]
+    candidates.clear()
+
+
+def restart_enrollment(now, qr_only=None):
+    """Caller holds lock and has already checked the desktop or QR authorization."""
+    global expires, download, enrollment_receipt, qr_ticket
+    if devices:
+        # A proven, already working pairing is never revoked by an enrollment retry.
+        if not enrollment_receipt or enrollment_receipt["id"] not in devices or enrollment_receipt["until"] <= now:
+            return False
+        last_seen.pop(enrollment_receipt["id"], None)
+        save_devices({})
+        traffic.select(None)
+    enrollment_receipt = None
+    download = None
+    clear_attempts(now)
+    expires = now + 120
+    qr_ticket = secrets.token_hex(16) if (bool(qr_ticket) if qr_only is None else qr_only) else None
+    return True
+
+
+def finish_enrollment(action, token, proof, address):
+    if not re.fullmatch(r"[0-9a-f]{64}", token) or not re.fullmatch(r"[0-9a-f]{32}", proof):
+        return 403
+    identity = hashlib.sha256(token.encode()).hexdigest()
+    global expires, download, enrollment_receipt, qr_ticket
+    with lock:
+        now = time.monotonic()
+        receipt = enrollment_receipt
+        if receipt and receipt["id"] == identity and identity in devices and receipt["until"] > now:
+            if receipt["address"] != address or not hmac.compare_digest(receipt["qr"], proof):
+                return 403
+            return 204 if action == "confirm" or restart_enrollment(now) else 409
+        row = candidates.get(identity)
+        if (devices or now >= expires+90 or not row or not row.get("v2") or not row.get("scanned")
+                or row["address"] != address or not hmac.compare_digest(row["qr"], proof)):
+            return 403
+        if action == "restart":
+            return 204 if restart_enrollment(now) else 409
+        if now >= expires:
+            return 410
+        if not row.get("approved"):
+            return 409
+        save_devices({identity:row["name"]})
+        enrollment_receipt = {**row, "until":now+90}
+        download = None
+        clear_attempts(now)
+        expires = 0
+        qr_ticket = None
+        return 204
+
+
 def desktop(req):
     """Only same-origin desktop requests can enable, approve or revoke a device."""
-    global expires, download
+    global expires, download, enrollment_receipt, qr_ticket
     if (req.command != "POST" or req.headers.get("Origin") != "http://" + str(req.headers.get("Host") or "")
             or req.headers.get("X-Deutsch-Profile") != "1"):
         return req.send_error(403)
@@ -295,40 +379,39 @@ def desktop(req):
             return req.send_error(400)
         if action in {"approve", "reject", "revoke"} and not re.fullmatch(r"[0-9a-f]{64}", data.get("id", "")):
             return req.send_error(400)
-        if action == "open":
+        if action in {"open", "restart"}:
             with lock:
                 ensure_certificate()
             if not ready.wait(5):
                 return req.send_error(503)
         with lock:
             now = time.monotonic()
-            if action == "open" and not devices:
-                expires = now + 120
-                candidates.clear()
+            if action in {"open", "restart"}:
+                if not restart_enrollment(now, qr_only=data.get("qrOnly") is True):
+                    return req.send_error(409)
             elif action == "close":
                 download = None
                 expires = 0
-                candidates.clear()
+                qr_ticket = None
+                clear_attempts(now)
             elif action == "reject":
-                candidates.pop(data["id"], None)
+                if candidates.pop(data["id"], None):
+                    retired[data["id"]] = now + 120
             elif action == "approve":
                 chosen = candidates.get(data["id"])
                 if devices or now >= expires or not chosen or not chosen.get("scanned"):
                     return req.send_error(409)
-                download = None
-                save_devices({chosen["id"]: chosen["name"]})
-                expires = 0
-                candidates.clear()
+                if chosen.get("v2"):
+                    if any(row.get("approved") and row is not chosen for row in candidates.values()):
+                        return req.send_error(409)
+                    chosen["approved"] = True
+                else:
+                    download = None
+                    save_devices({chosen["id"]: chosen["name"]})
+                    expires = 0
+                    clear_attempts(now)
             elif action == "revoke":
-                save_devices({k: v for k, v in devices.items() if k != data["id"]})
-                last_seen.pop(data["id"], None)
-                if not devices:
-                    traffic.select(None)
-                    for conn in connections:
-                        try:
-                            conn.shutdown(socket.SHUT_RDWR)
-                        except OSError:
-                            pass
+                revoke_device(data["id"])
             known = dict(devices)
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
                 try:
@@ -342,12 +425,15 @@ def desktop(req):
                 except (OSError, subprocess.SubprocessError):
                     download = None
             url = download["url"] if download and now < download["until"] and not devices else ""
+            pair_qr = f"B1QR3:{ip}:{fingerprint}:{qr_ticket}" if (
+                qr_ticket and len(fingerprint) == 64 and ip and not devices and now < expires) else ""
             pending = [{k: v for k, v in item.items() if k != "qr" or not item.get("scanned")}
                        for item in candidates.values()] if now < expires else []
             reply = json.dumps(dict(download=url, certificate=download["certificate"] if url else "", sha256=download["sha256"] if url else "", seconds=max(0, int(expires-now)), devices=known, ip=ip,
                                     connected=any(now-last_seen.get(k, -100) < 15 for k in known),
                                     throughput=traffic.sample(next(iter(known), None)) if known else None,
-                                    candidate=pending[0] if pending else None,
+                                    recoverable=bool(enrollment_receipt and enrollment_receipt["until"] > now),
+                                    pairQr=pair_qr, candidate=pending[0] if pending else None,
                                     candidates=pending)).encode()
         req.send_response(200)
         req.send_header("Cache-Control", "no-store")
@@ -383,22 +469,44 @@ def accept_pair_scan(token, proof, address):
         return True
 
 
+def join_qr(token, proof, address, label):
+    """Create a scanned candidate only after verifying the desktop QR secret."""
+    if not re.fullmatch(r"[0-9a-f]{64}", token) or not re.fullmatch(r"[0-9a-f]{32}", proof):
+        return False
+    identity = hashlib.sha256(token.encode()).hexdigest()
+    with lock:
+        now = time.monotonic()
+        if devices or not qr_ticket or now >= expires or not hmac.compare_digest(qr_ticket, proof):
+            return False
+        if retired.get(identity, 0) > now:
+            return False
+        previous = candidates.get(identity)
+        if previous:
+            return previous["address"] == address and previous.get("scanned")
+        if len(candidates) >= MAX_CANDIDATES:
+            return False
+        name = re.sub(r"[^a-zA-Z0-9 ._-]", "", label[:50]).strip() or "Android"
+        candidates[identity] = dict(id=identity, name=name, address=address, qr=proof, scanned=True, v2=True)
+        return True
+
+
 def discovery_reply(data, address):
     probe = re.fullmatch(rb"B1-find ([0-9a-f]{32}) ([0-9a-f]{64})", data)
     if probe and devices:
         expected = hmac.new(fingerprint.encode(), probe[1], hashlib.sha256).hexdigest().encode()
         if hmac.compare_digest(expected, probe[2]):
             return b"Deutsch-B1!"
-    if len(data) != 1400 or not data.startswith(b"B1-pair "):
+    marker, _, request = data.partition(b" ")
+    if len(data) != 1400 or marker not in {b"B1-pair", b"B1-pair2"}:
         return
     with lock:
-        if devices or time.monotonic() >= expires:
+        if devices or qr_ticket or time.monotonic() >= expires:
             return
-        digest, _, label = data[8:].strip().partition(b" ")
+        digest, _, label = request.strip().partition(b" ")
         if not re.fullmatch(b"[0-9a-f]{64}", digest):
             return
         identity = digest.decode()
-        if identity not in candidates and len(candidates) >= MAX_CANDIDATES:
+        if retired.get(identity, 0) > time.monotonic() or (identity not in candidates and len(candidates) >= MAX_CANDIDATES):
             return
         # Both screens independently bind the comparison to the TLS key and phone secret.
         code = hashlib.sha256(fingerprint.encode() + digest).hexdigest()[:16].upper()
@@ -409,6 +517,8 @@ def discovery_reply(data, address):
         if not previous:
             candidates[identity] = dict(id=identity, code=code, name=name, address=address,
                                         qr=secrets.token_hex(16), scanned=False)
+            if marker == b"B1-pair2":
+                candidates[identity]["v2"] = True
         return (PAIR / "cert").read_bytes()
 
 
@@ -455,21 +565,59 @@ def mobile_handler(handler, desktop_port):
                 self.wfile.enabled = self._traffic_response_ok
 
         def serve(self, body):
+            global enrollment_receipt
             try:
                 path = urlsplit(self.path).path
             except ValueError:
                 return self.send_error(400)
             single_headers = ("Host", "Content-Length", "Origin", "X-Deutsch-Link", "X-Deutsch-QR",
-                              "X-Deutsch-Profile", "X-TV-Metadata", "Content-Type", "Range")
+                              "X-Deutsch-Profile", "X-Deutsch-Device", "X-TV-Metadata", "Content-Type", "Range")
             if (self.headers.get("Transfer-Encoding") is not None or
                     any(len(self.headers.get_all(name, [])) > 1 for name in single_headers)):
                 return self.send_error(400)
             if len(self.path) > 2048 or not self.path.startswith("/") or self.path.startswith("//"):
                 return self.send_error(400)
+            if path == "/api/pair/join":
+                if (self.command != "POST" or self.path != path or self.headers.get("Content-Length") != "0"
+                        or self.headers.get("X-Deutsch-Profile") != "1" or not join_qr(
+                            self.headers.get("X-Deutsch-Link", ""), self.headers.get("X-Deutsch-QR", ""),
+                            self.client_address[0], self.headers.get("X-Deutsch-Device", ""))):
+                    return self.send_error(403)
+                self.send_response(204)
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return
             if path == "/api/pair/scan":
                 if (self.command != "HEAD" or self.path != path or not accept_pair_scan(
                         self.headers.get("X-Deutsch-Link", ""), self.headers.get("X-Deutsch-QR", ""), self.client_address[0])):
                     return self.send_error(403)
+                self.send_response(204)
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return
+            if path in {"/api/pair/confirm", "/api/pair/restart"}:
+                if self.command != "HEAD" or self.path != path:
+                    return self.send_error(403)
+                code = finish_enrollment(path.rsplit("/",1)[-1], self.headers.get("X-Deutsch-Link", ""),
+                                         self.headers.get("X-Deutsch-QR", ""), self.client_address[0])
+                if code != 204:
+                    return self.send_error(code)
+                self.send_response(204)
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return
+            if path == "/api/link/logout":
+                token = self.headers.get("X-Deutsch-Link", "")
+                if (self.command != "POST" or self.path != path or self.headers.get("Content-Length") != "0"
+                        or self.headers.get("X-Deutsch-Profile") != "1"):
+                    return self.send_error(403)
+                with lock:
+                    if not authorized(token):
+                        return self.send_error(403)
+                    try:
+                        revoke_device(hashlib.sha256(token.encode()).hexdigest(), self.connection)
+                    except OSError:
+                        return self.send_error(503)
                 self.send_response(204)
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
@@ -481,6 +629,8 @@ def mobile_handler(handler, desktop_port):
             with lock:
                 if identity not in devices:
                     return self.send_error(403)
+                if enrollment_receipt and enrollment_receipt["id"] == identity:
+                    enrollment_receipt = None
                 connections.add(self.connection)
                 last_seen[identity] = time.monotonic()
                 traffic.select(identity)
@@ -538,7 +688,9 @@ def listen(handler, desktop_port):
 
         def verify_request(self, request, address):
             with lock:
-                active = bool(devices) or time.monotonic() < expires
+                now = time.monotonic()
+                active = bool(devices) or now < expires or (now < expires+90 and
+                    any(row.get("v2") and row.get("scanned") for row in candidates.values()))
             return active and same_lan(address[0], request.getsockname()[0])
 
         def process_request_thread(self, request, address):

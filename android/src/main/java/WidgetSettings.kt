@@ -74,18 +74,23 @@ abstract class WidgetScreen : Activity() {
 class WidgetGallery : WidgetScreen() {
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
-        screen("Vidjetlar","Bosh ekranga qo‘shish uchun vidjetni tanlang. ⚙ orqali har birini alohida sozlang.")
+        screen("Vidjetlar","Ko‘rinishini tekshirish uchun vidjet nomini bosing. + orqali bosh ekranga qo‘shing.")
         val manager=AppWidgetManager.getInstance(this)
         for(g in Game.entries) {
             val card=row()
+            val accent=g.design.accent(StudyCards.dark(this))
+            card.addView(label(g.design.symbol,19,accent).apply {
+                gravity=Gravity.CENTER
+                background=surface(if(StudyCards.dark(this@WidgetGallery)) 0xff1e293b.toInt() else 0xfff1f5f9.toInt())
+            },dp(38),dp(38))
             val text=LinearLayout(this).apply {
+                setPadding(dp(11),0,dp(8),0)
                 orientation=LinearLayout.VERTICAL
                 addView(label(g.title))
                 addView(label(g.hint,13,hint))
             }
             card.addView(text,LinearLayout.LayoutParams(0,-2,1f))
-            card.addView(label("+",22,slate).apply { background=surface(amber);gravity=Gravity.CENTER },dp(34),dp(34))
-            card.setOnClickListener {
+            fun requestPin() {
                 val extras=Bundle().apply {
                     putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW,StudyCards.draw(this@WidgetGallery,g,0,WidgetPrefs()))
                 }
@@ -96,8 +101,21 @@ class WidgetGallery : WidgetScreen() {
                         .setPositiveButton("Tushunarli",null).show()
                 }
             }
+            card.addView(label("+",22,slate).apply {
+                background=surface(amber);gravity=Gravity.CENTER;contentDescription="${g.title} vidjetini qo‘shish"
+                setOnClickListener { requestPin() }
+            },dp(44),dp(44))
+            card.setOnClickListener {
+                val frame=FrameLayout(this)
+                frame.setPadding(dp(10),dp(8),dp(10),0)
+                val views=StudyCards.draw(this,g,0,WidgetPrefs())
+                frame.addView(views.apply(this,frame),FrameLayout.LayoutParams(-1,dp(if(g.taller)242 else 177)))
+                AlertDialog.Builder(this).setTitle(g.title).setView(frame)
+                    .setPositiveButton("Bosh ekranga qo‘shish") { _,_ -> requestPin() }
+                    .setNegativeButton("Yopish",null).show()
+            }
         }
-        page.addView(label("Qisqa mashqlar baholanmaydi. To‘liq o‘yinga qaytish uchun vidjet sarlavhasini bosing.",14,hint))
+        page.addView(label("Vidjetdagi qisqa mashqlar ilova baholarini o‘zgartirmaydi. To‘liq mashqni ochish uchun vidjet sarlavhasini bosing.",14,hint))
     }
 }
 
@@ -108,11 +126,18 @@ class WidgetSettings : WidgetScreen() {
         val g=StudyCards.game(this,id) ?: run { finish();return }
         val reply=Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id)
         setResult(RESULT_CANCELED,reply)
-        var s=StudyCards.settings(this,id)
+        val original=StudyCards.settings(this,id)
+        var s=original
         screen(g.title,"Bu sozlamalar faqat shu vidjetga tegishli.")
-        val preview=FrameLayout(this)
-        page.addView(preview,-1,dp(155))
+        val preview=FrameLayout(this).apply {
+            setPadding(dp(5),dp(5),dp(5),dp(5))
+        }
+        page.addView(preview,-1,dp(if(g.taller)248 else 177))
         fun show() {
+            val night=StudyCards.dark(this,s.theme)
+            preview.background=GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                if(night) intArrayOf(0xff553c61.toInt(),0xff193e47.toInt())
+                else intArrayOf(0xffe5c9d6.toInt(),0xff9dc1d5.toInt())).apply { cornerRadius=dp(18).toFloat() }
             preview.removeAllViews()
             preview.addView(StudyCards.draw(this,g,id,s).apply(this,preview),-1,-1)
         }
@@ -136,6 +161,13 @@ class WidgetSettings : WidgetScreen() {
             }
         }
         select("Rang rejimi",mapOf("" to "Ilovadek","light" to "Yorug‘","dark" to "Qorong‘i"),s.theme){s=s.copy(theme=it)}
+        row().addView(Switch(this).apply {
+            text="Shaffof fon"
+            textSize=16f
+            setTextColor(ink)
+            isChecked=s.translucent
+            setOnCheckedChangeListener { _, checked -> s=s.copy(translucent=checked);show() }
+        },-1,-2)
         val levels=(StudyCards.items(this,g).map { it.level } + s.level).filter { it.isNotBlank() }
         val groups=(levels+levels.map { it.substringBefore('.') }).distinct().sorted()
         select("Til darajasi",mapOf("" to "Barchasi")+groups.associateWith { it },s.level){s=s.copy(level=it)}
@@ -149,13 +181,24 @@ class WidgetSettings : WidgetScreen() {
                 setOnCheckedChangeListener { _,checked -> s=s.copy(translation=checked);show() }
             },-1,-2)
         }
+        if (g == Game.flashcards) {
+            row().addView(Switch(this).apply {
+                text="Avval o‘zbekcha tomon"
+                textSize=16f
+                setTextColor(ink)
+                isChecked=s.reverse
+                setOnCheckedChangeListener { _,checked -> s=s.copy(reverse=checked);show() }
+            },-1,-2)
+        }
         space()
         page.addView(label("Saqlash",16,slate).apply {
             gravity=Gravity.CENTER
             background=surface(amber)
             setOnClickListener {
                 StudyCards.save(this@WidgetSettings,id,s)
-                StudyCards.update(this@WidgetSettings,g,id,"reset")
+                val cardChanged = s.level != original.level || s.difficulty != original.difficulty ||
+                    s.reverse != original.reverse || s.translation != original.translation
+                StudyCards.update(this@WidgetSettings,g,id,if(cardChanged) "reset" else "")
                 setResult(RESULT_OK,reply)
                 finish()
             }

@@ -26,7 +26,7 @@ function fixture(reduced=false){
   const viewport={scrollTop:0};
   const document={body,scrollingElement:viewport,querySelector:()=>null,getElementById:()=>speech,
     addEventListener:(key,value)=>{events[key]=value;}};
-  const context={document,window:{addEventListener:document.addEventListener,studyTransferFeedback:{videoCheckpoint:()=>null,completedLargeVideo:()=>false,afterPull:kinds=>waves.push({kinds,hidden:looking.status.hidden,shift:shifts()[0]})}},element,icon:name=>name,reducePhoneMotion:{matches:reduced},
+  const context={document,window:{addEventListener:document.addEventListener,studyTransferFeedback:{holdPull(){},afterPull:kinds=>{if(kinds.length)waves.push({kinds,hidden:looking.status.hidden,shift:shifts()[0]});}}},element,icon:name=>name,reducePhoneMotion:{matches:reduced},
     getComputedStyle:()=>({overflowY:'visible',overflowX:'visible'}),
     requestAnimationFrame:fn=>{frames.set(++next,fn);return next;},cancelAnimationFrame:id=>{frames.delete(id);},
     setTimeout:(fn,ms)=>{timers.set(++next,{fn,ms});return next;},clearTimeout:id=>{timers.delete(id);},

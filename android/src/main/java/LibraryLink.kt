@@ -97,65 +97,80 @@ class LibraryLink private constructor(private val context: Context) {
     @Volatile private var paired = runCatching { loadPeer() }.getOrNull()
     private var candidate: Peer? = null
     private var scannedCandidate: Peer? = null
+    private var pairingProof: String? = null
     private var expires = 0L
     private fun hex(value: ByteArray) = value.joinToString("") { "%02x".format(it) }
     private fun digest(data: ByteArray) = hex(MessageDigest.getInstance("SHA-256").digest(data))
 
     @Synchronized private fun pair(data: JSONObject): JSONObject {
-        check(wifi())
-        if (data.getString("action") == "search") {
+        val action = data.getString("action")
+        if (action == "logout") {
+            if (paired != null) {
+                val response = remote("/api/link/logout", "POST", emptyMap(), null, 0)
+                val code = try { response.responseCode } finally { response.disconnect() }
+                val revoked = code == 204 || (code == 403 &&
+                    remote("/api/movies", "HEAD", emptyMap(), null, 0, quick = true).let {
+                        try { it.responseCode == 403 } finally { it.disconnect() }
+                    })
+                check(revoked)
+            }
+            check(!pairing.exists() || pairing.delete())
+            paired = null
+            host = null
+            settings.edit().remove("host").apply()
+            discoverAt = 0L
             candidate = null
             scannedCandidate = null
-            val target = data.optString("ip").trim()
-            val address = if (target.isEmpty()) InetAddress.getByName("255.255.255.255") else {
-                require(target.matches(Regex("[0-9.]{7,15}")))
-                InetAddress.getByName(target).also { require(it.isSiteLocalAddress) }
-            }
-            val secret = hex(ByteArray(32).also { SecureRandom().nextBytes(it) })
-            val id = digest(secret.toByteArray())
-            val model = android.os.Build.MODEL.replace(Regex("[^A-Za-z0-9 ._-]"), "").take(50)
-            val bytes = "B1-pair $id $model".padEnd(1400).toByteArray()
-            DatagramSocket().use { socket ->
-                socket.broadcast = true
-                socket.soTimeout = 1300
-                repeat(3) {
-                    if (target.isEmpty()) broadcast(socket, bytes)
-                    else socket.send(DatagramPacket(bytes, bytes.size, address, 8744))
-                    val reply = DatagramPacket(ByteArray(2048),2048)
-                    try { socket.receive(reply) } catch (_: SocketTimeoutException) { return@repeat }
-                    if (!reply.address.isSiteLocalAddress || reply.port != 8744) return@repeat
-                    val peer = Peer(JSONObject().put("cert", String(reply.data,0,reply.length))
-                        .put("host",reply.address.hostAddress).put("token",secret))
-                    val code = digest((digest(peer.cert.encoded) + id).toByteArray()).take(16).uppercase()
-                    peer.config.put("code",code)
-                    candidate = peer
-                    expires = SystemClock.elapsedRealtime()+120000
-                    return JSONObject().put("id",id).put("code",code).put("ip",reply.address.hostAddress)
-                }
-            }
-            throw IOException()
+            pairingProof = null
+            expires = 0L
+            error = ""
+            return JSONObject().put("loggedOut", true)
+        }
+        if (action == "restart") {
+            val peer = candidate
+            val proof = pairingProof
+            candidate = null
+            scannedCandidate = null
+            pairingProof = null
+            expires = 0L
+            val renewed = if (peer != null && proof != null && wifi()) runCatching {
+                val response = remote("/api/pair/restart", "HEAD", emptyMap(), null, 0, peer, qrProof = proof)
+                try { response.responseCode == 204 } finally { response.disconnect() }
+            }.getOrDefault(false) else false
+            return JSONObject().put("renewed", renewed)
+        }
+        check(wifi())
+        if (action == "scan") {
+            candidate = null
+            scannedCandidate = null
+            pairingProof = null
+            val match = Regex("B1QR3:([0-9]{1,3}(?:\\.[0-9]{1,3}){3}):([0-9a-f]{64}):([0-9a-f]{32})")
+                .matchEntire(data.getString("qr")) ?: throw IOException("Invalid pairing QR")
+            val (address, pin, proof) = match.destructured
+            require(address.split('.').all { it.toInt() in 0..255 && it == it.toInt().toString() })
+            require(InetAddress.getByName(address).isSiteLocalAddress)
+            val peer = joinScannedDesktop(address, pin, proof)
+            candidate = peer
+            scannedCandidate = peer
+            pairingProof = proof
+            expires = SystemClock.elapsedRealtime()+120000
+            return JSONObject().put("scanned", true)
         }
         val peer = checkNotNull(candidate)
         check(SystemClock.elapsedRealtime() < expires)
-        if (data.getString("action") == "scan") {
-            val match = Regex("B1Q:([0-9a-f]{64}):([0-9A-F]{16}):([0-9a-f]{32})")
-                .matchEntire(data.getString("qr")) ?: throw IOException("Invalid pairing QR")
-            val (id, code, proof) = match.destructured
-            check(id == digest(peer.config.getString("token").toByteArray()) && code == peer.config.getString("code"))
-            val scan = remote("/api/pair/scan", "HEAD", emptyMap(), null, 0, peer, qrProof = proof)
-            try { check(scan.responseCode == 204) } finally { scan.disconnect() }
-            scannedCandidate = peer
-            return JSONObject().put("scanned", true)
-        }
-        require(data.getString("action") == "confirm")
+        require(action == "confirm")
         check(scannedCandidate === peer)
-        val conn = remote("/api/movies", "HEAD", emptyMap(), null, 0, peer)
-        try { check(conn.responseCode == 200) } finally { conn.disconnect() }
+        val conn = remote("/api/pair/confirm", "HEAD", emptyMap(), null, 0, peer, qrProof = checkNotNull(pairingProof))
+        try {
+            if (conn.responseCode == 409) return JSONObject().put("pending", true)
+            check(conn.responseCode == 204)
+        } finally { conn.disconnect() }
         savePeer(peer)
         host = peer.config.getString("host")
         paired = peer
         candidate = null
         scannedCandidate = null
+        pairingProof = null
         uploader.execute { drain() }
         return JSONObject().put("paired",true)
     }
@@ -205,6 +220,7 @@ class LibraryLink private constructor(private val context: Context) {
     }
 
     private fun discover() {
+        val peer = paired ?: return
         if (SystemClock.elapsedRealtime() < discoverAt) return
         discoverAt = SystemClock.elapsedRealtime() + 10000
         runCatching {
@@ -212,7 +228,7 @@ class LibraryLink private constructor(private val context: Context) {
                 s.broadcast = true
                 s.soTimeout = 900
                 val nonce = UUID.randomUUID().toString().replace("-", "")
-                val peer = checkNotNull(paired)
+                if (peer !== paired) return
                 val key = digest(peer.cert.encoded).toByteArray()
                 val mac = javax.crypto.Mac.getInstance("HmacSHA256")
                 mac.init(javax.crypto.spec.SecretKeySpec(key, "HmacSHA256"))
@@ -251,10 +267,50 @@ class LibraryLink private constructor(private val context: Context) {
         }
     }.getOrDefault(false)
 
+    private fun joinScannedDesktop(address: String, pin: String, proof: String): Peer {
+        val token = hex(ByteArray(32).also { SecureRandom().nextBytes(it) })
+        fun matches(cert: X509Certificate?) = cert != null &&
+            MessageDigest.isEqual(digest(cert.encoded).toByteArray(), pin.toByteArray())
+        val qrTrust = object : X509TrustManager {
+            override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
+            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) =
+                throw CertificateException("Client certificates not used")
+            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+                val cert = chain.firstOrNull()
+                if (!matches(cert)) throw CertificateException("QR certificate does not match")
+                cert!!.checkValidity()
+            }
+        }
+        val conn = URL("https://$address:8744/api/pair/join").openConnection(Proxy.NO_PROXY) as HttpsURLConnection
+        try {
+            conn.sslSocketFactory = SSLContext.getInstance("TLS").apply { init(null, arrayOf(qrTrust), null) }.socketFactory
+            conn.hostnameVerifier = HostnameVerifier { _, session -> matches(session.peerCertificates.firstOrNull() as? X509Certificate) }
+            conn.instanceFollowRedirects = false
+            conn.useCaches = false
+            conn.connectTimeout = 1700
+            conn.readTimeout = 4000
+            conn.requestMethod = "POST"
+            conn.setRequestProperty("X-Deutsch-Link", token)
+            conn.setRequestProperty("X-Deutsch-QR", proof)
+            conn.setRequestProperty("X-Deutsch-Profile", "1")
+            conn.setRequestProperty("X-Deutsch-Device", android.os.Build.MODEL.replace(Regex("[^A-Za-z0-9 ._-]"), "").take(50))
+            conn.doOutput = true
+            conn.setFixedLengthStreamingMode(0)
+            conn.outputStream.close()
+            check(conn.responseCode == 204)
+            val cert = conn.serverCertificates.first() as X509Certificate
+            check(matches(cert))
+            val pem = "-----BEGIN CERTIFICATE-----\n" +
+                java.util.Base64.getMimeEncoder().encodeToString(cert.encoded) + "\n-----END CERTIFICATE-----"
+            return Peer(JSONObject().put("cert",pem).put("host",address).put("token",token))
+        } finally { conn.disconnect() }
+    }
+
     private fun remote(path: String, method: String, headers: Map<String,String>,
-                       input: InputStream?, size: Long, enrolling: Peer? = null, qrProof: String? = null): HttpsURLConnection {
+                       input: InputStream?, size: Long, enrolling: Peer? = null, qrProof: String? = null,
+                       quick: Boolean = false): HttpsURLConnection {
         check(wifi())
-        val peer = enrolling ?: paired ?: loadPeer().also { paired = it }
+        val peer = enrolling ?: checkNotNull(paired)
         val config = peer.config
         val address = if (enrolling != null) config.getString("host") else host ?: config.getString("host")
         val conn = URL("https://$address:8744$path").openConnection(Proxy.NO_PROXY) as HttpsURLConnection
@@ -263,7 +319,11 @@ class LibraryLink private constructor(private val context: Context) {
         conn.instanceFollowRedirects = false
         conn.useCaches = false
         conn.connectTimeout = 1700
-        conn.readTimeout = if (path.endsWith("/finish")) 300000 else 30000
+        conn.readTimeout = when {
+            enrolling != null || quick || path == "/api/link/logout" -> 4500
+            path.endsWith("/finish") -> 300000
+            else -> 30000
+        }
         conn.requestMethod = method
         conn.setRequestProperty("X-Deutsch-Link", config.getString("token"))
         conn.setRequestProperty("X-Deutsch-Profile", "1")
@@ -277,11 +337,11 @@ class LibraryLink private constructor(private val context: Context) {
                 conn.outputStream.use { if (input != null) transfer(input, it, size) }
             }
             conn.responseCode
-            if (address != settings.getString("host", null)) settings.edit().putString("host", address).apply()
+            if (enrolling == null && peer === paired && address != settings.getString("host", null)) settings.edit().putString("host", address).apply()
             return conn
         } catch (e: IOException) {
             conn.disconnect()
-            discover()
+            if (enrolling == null && !quick && path != "/api/link/logout" && peer === paired) discover()
             throw e
         }
     }
@@ -318,7 +378,7 @@ class LibraryLink private constructor(private val context: Context) {
 
     fun background(done: (Boolean) -> Unit) = uploader.execute {
         drain()
-        done(pending.isNotEmpty() || drafts.isNotEmpty())
+        done(paired != null && (pending.isNotEmpty() || drafts.isNotEmpty()))
     }
 
     private fun upload(path: String, file: File?, part: Boolean = false): Int {
@@ -339,13 +399,26 @@ class LibraryLink private constructor(private val context: Context) {
         }
     }
 
+    fun movieForeground(active:Boolean) = movies.setForeground(active)
+    fun movieCompletion(listener:((String)->Unit)?) { movies.onVideoCompleted=listener }
+
+    private val readyDrafts get() = drafts.filter { File(it,"ready").isFile }
+
+    fun retrySync() {
+        if (paired == null || !wifi()) return
+        movies.retryDownloads()
+        uploader.execute { drain() }
+    }
+
+    fun syncStatus(): String = JSONObject(status())
+        .put("readyClips",readyDrafts.size).put("media",movies.manualStatus()).toString()
+
     private fun drain() {
-        if (!wifi() || !File(files, "pair.json").exists()) return
+        if (paired == null || !wifi()) return
         try {
             error = ""
             sendProfile()
-            for (folder in drafts) {
-                if (!File(folder, "ready").exists()) continue
+            for (folder in readyDrafts) {
                 val path = "/api/tv-recordings/${folder.name}/"
                 val cursor = File(folder, "next")
                 var index = if (cursor.exists()) cursor.readText().toIntOrNull() ?: 0 else 0
@@ -366,10 +439,31 @@ class LibraryLink private constructor(private val context: Context) {
         }
     }
 
-    fun status() = JSONObject().put("wifi",wifi()).put("paired",File(files,"pair.json").exists())
+    fun status() = JSONObject().put("wifi",wifi()).put("paired",paired != null)
         .put("computer", paired?.let { host ?: it.config.optString("host") }.orEmpty())
         .put("deviceName", runCatching { android.provider.Settings.Global.getString(context.contentResolver, "device_name") }.getOrNull()?.trim()?.take(80)?.takeIf { it.isNotEmpty() } ?: android.os.Build.MODEL)
         .put("catalogCount",movies.catalogCount).put("videoReceipt",movies.videoReceipt()).put("profiles",pending.size).put("clips",drafts.size).put("error",error).toString()
+
+    // Return field names only; retain all queued changes.
+    private fun pendingLibraryFields(): Set<String> = synchronized(queueLock) {
+        val queued=pending
+        if(queued.size>32 || queued.sumOf { it.length() }>4L*1024*1024) return@synchronized setOf("*")
+        runCatching {
+            val fields=mutableSetOf<String>()
+            val library=setOf("studyStats","customLessons","customWords","wordAnnotations","themeMode",
+                "customReadingTexts","customGoetheTasks","quizRuns","quizBestStreak","practiceEcoFilters")
+            for(file in queued) {
+                val changes=JSONObject(file.readText()).getJSONArray("changes")
+                for(i in 0 until changes.length()) {
+                    val path=changes.getJSONObject(i).getJSONArray("path")
+                    if(path.optString(0)!="state") continue
+                    if(path.length()<=1) return@synchronized setOf("*")
+                    path.optString(1).takeIf { it in library }?.let(fields::add)
+                }
+            }
+            fields
+        }.getOrElse { setOf("*") }
+    }
 
     private fun relay(socket: Socket) {
         socket.soTimeout = 10000
@@ -414,7 +508,7 @@ class LibraryLink private constructor(private val context: Context) {
         fun respond(code: Int, extra: String = "") {
             sent = true
             out.write(("HTTP/1.1 $code Response\r\nConnection: close\r\nCache-Control: no-store\r\n" +
-                "Access-Control-Allow-Origin: $origin\r\nAccess-Control-Allow-Methods: GET,HEAD,POST\r\n" +
+                "Access-Control-Allow-Origin: $origin\r\nAccess-Control-Allow-Methods: GET,HEAD,POST\r\nAccess-Control-Expose-Headers: X-Deutsch-Library-Blocked\r\n" +
                 "Access-Control-Allow-Headers: content-type,x-deutsch-profile,x-tv-metadata,range\r\n" +
                 "Access-Control-Max-Age: 600\r\n$extra\r\n").toByteArray())
         }
@@ -475,13 +569,17 @@ class LibraryLink private constructor(private val context: Context) {
                 out.write("{}".toByteArray())
                 return
             }
-            // Never accept a stale server snapshot while local writes are awaiting acknowledgement.
-            if (path.startsWith("/api/study-profile") && pending.isNotEmpty()) return respond(503)
+            // Full snapshots still wait; library reads can update unblocked fields.
+            val libraryRead=method=="GET" && path.startsWith("/api/study-profile?library=")
+            if(!libraryRead && path.startsWith("/api/study-profile") && pending.isNotEmpty()) return respond(503)
+            val before=if(libraryRead) pendingLibraryFields() else emptySet()
             val conn = remote(path,method,headers,input,size)
             try {
                 val extra = listOf("Content-Type","Content-Length","Content-Range","Accept-Ranges")
                     .mapNotNull { key -> conn.getHeaderField(key)?.let { "$key: $it\r\n" } }.joinToString("")
-                respond(conn.responseCode, extra)
+                val blocked=if(libraryRead) before+pendingLibraryFields() else emptySet()
+                val fieldHeader=if(blocked.isEmpty()) "" else "X-Deutsch-Library-Blocked: "+blocked.sorted().joinToString(",")+"\r\n"
+                respond(conn.responseCode, extra+fieldHeader)
                 if (method != "HEAD") {
                     val body = if (conn.responseCode < 400) conn.inputStream else conn.errorStream
                     body?.use { it.copyTo(out,65536) }

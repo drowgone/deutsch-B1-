@@ -1,5 +1,5 @@
 /* Android-only glass skin. Ordinary cards use translucent fills; only floating
-   controls use backdrop blur, avoiding per-row WebView compositing. */
+   controls use bounded live blur, avoiding per-row WebView compositing. */
 :root {
   --liquid-page: #f8fafc;
   --liquid-inset-left: #f8fafc;
@@ -52,9 +52,9 @@ html body {
      layer eases it away under the cards without a solid seam or stripes. */
   background:
     linear-gradient(180deg,transparent 0%, transparent 12%, var(--liquid-page) 100%)
-      top / 100% 265px no-repeat fixed,
+      top / 100% 265px no-repeat,
     linear-gradient(90deg,var(--liquid-inset-left) 0%,var(--liquid-inset-center) 50%,var(--liquid-inset-right) 100%)
-      top / 100% 265px no-repeat fixed,
+      top / 100% 265px no-repeat,
     var(--liquid-page);
 }
 body:not(.phone-typing) { --tabs-height:calc(74px + env(safe-area-inset-bottom)); }
@@ -175,11 +175,22 @@ body :is(.phone-sheet,#wifi-dialog,#android-library,#phone-welcome)::backdrop {
   background:rgba(2,6,23,.48);
 }
 
-@supports ((backdrop-filter:blur(14px)) or (-webkit-backdrop-filter:blur(14px))) {
-  #phone-header,#phone-tabs,body :is(.phone-sheet,#wifi-dialog,#android-library,#phone-welcome) {
-    -webkit-backdrop-filter:blur(14px) saturate(132%);
-    backdrop-filter:blur(14px) saturate(132%);
+/* Stable kernels: scrolling never toggles or animates a backdrop filter.
+   Restrict the live capture to short rails, the vocabulary toolbar and open
+   sheets; the viewport edge gradients and cards don't need another capture. */
+@supports ((backdrop-filter:blur(8px)) or (-webkit-backdrop-filter:blur(8px))) {
+  #phone-header,#phone-tabs {
+    -webkit-backdrop-filter:blur(8px);
+    backdrop-filter:blur(8px);
   }
+  body :is(.phone-sheet,#wifi-dialog,#android-library,#phone-welcome)[open] {
+    -webkit-backdrop-filter:blur(10px);
+    backdrop-filter:blur(10px);
+  }
+}
+body :is(#wifi-dialog,#android-library)::backdrop {
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
 }
 @media(prefers-reduced-transparency:reduce), (prefers-contrast:more) {
   :root,:root.dark {
@@ -188,7 +199,7 @@ body :is(.phone-sheet,#wifi-dialog,#android-library,#phone-welcome)::backdrop {
     --liquid-inset:var(--liquid-card-safe);
     --liquid-card-sheen:transparent;
   }
-  #phone-header,#phone-tabs,body :is(.phone-sheet,#wifi-dialog,#android-library,#phone-welcome) {
+  #phone-header,#phone-tabs,body :is(.phone-sheet,#wifi-dialog,#android-library,#phone-welcome)[open] {
     -webkit-backdrop-filter:none;backdrop-filter:none;
   }
 }
@@ -227,9 +238,8 @@ html #app-root .card-face.card-answer {
   --vocab-wash:rgba(100,116,139,.13);
   --vocab-amber:rgba(245,158,11,.11);
   background:
-    radial-gradient(ellipse 78% 350px at 100% 32%,var(--vocab-amber),transparent 100%),
-    radial-gradient(ellipse 79% 480px at 0% 55%,var(--vocab-wash),transparent 100%);
-  background-attachment:fixed;
+    radial-gradient(ellipse 78% 350px at 100% 350px,var(--vocab-amber),transparent 100%),
+    radial-gradient(ellipse 79% 480px at 0% 550px,var(--vocab-wash),transparent 100%);
 }
 html.dark #app-root[data-motion-view=vocab] {
   --vocab-glass:rgba(17,24,39,.38);
@@ -335,13 +345,15 @@ html.dark #app-root[data-motion-view=vocab] :is(div.bg-white:has(> .phone-find),
   body:not(.phone-typing) #app-root[data-motion-view=vocab] .phone-vocab-toolbar:not(.phone-vocab-filters-open) {
     position:sticky;top:65px;z-index:12;
     background-color:var(--liquid-control) !important;
-    -webkit-backdrop-filter:blur(10px);
-    backdrop-filter:blur(10px);
+    -webkit-backdrop-filter:blur(6px);
+    backdrop-filter:blur(6px);
   }
   body:not(.phone-typing):has(#phone-header.phone-tucked) #app-root[data-motion-view=vocab] .phone-vocab-toolbar:not(.phone-vocab-filters-open) {top:8px;}
 }
 @media(prefers-reduced-transparency:reduce), (prefers-contrast:more) {
-  #app-root[data-motion-view=vocab] .phone-vocab-toolbar {backdrop-filter:none;-webkit-backdrop-filter:none;}
+  body:not(.phone-typing) #app-root[data-motion-view=vocab] .phone-vocab-toolbar:not(.phone-vocab-filters-open) {
+    backdrop-filter:none;-webkit-backdrop-filter:none;
+  }
 }
 
 /* A single mobile motion language. It runs on tab changes and actual opening
@@ -410,26 +422,55 @@ html.dark #app-root[data-motion-view=vocab] :is(div.bg-white:has(> .phone-find),
 #phone-scroll-fade::before,#phone-scroll-fade::after {
   content:"";position:absolute;inset-inline:0;opacity:0;pointer-events:none;
 }
+/* Use a tapered opacity curve: the system area blends into the page
+   without a hard seam, and the last stops fall gently to zero. */
 #phone-scroll-fade::before {
-  inset-block-start:0;height:clamp(24px,4.3dvh,43px);
+  --edge-tail:clamp(43px,7.4dvh,76px);
+  inset-block-start:0;
+  height:calc(var(--phone-status-space) + var(--edge-tail));
   background:linear-gradient(to bottom,var(--liquid-page) 0%,transparent 100%);
 }
 @supports (mask-image:linear-gradient(black,transparent)) {
   #phone-scroll-fade::before {
     background:linear-gradient(90deg,var(--liquid-inset-left),var(--liquid-inset-center) 50%,var(--liquid-inset-right));
-    mask-image:linear-gradient(to bottom,#000 5%,#0009 42%,transparent 100%);
+    mask-image:linear-gradient(to bottom,
+      #000 0px,#000f calc(var(--phone-status-space) * .47),
+      #000d calc(var(--phone-status-space) + var(--edge-tail) * .04),
+      #000b calc(var(--phone-status-space) + var(--edge-tail) * .24),
+      #0007 calc(var(--phone-status-space) + var(--edge-tail) * .45),
+      #0003 calc(var(--phone-status-space) + var(--edge-tail) * .68),
+      #0001 calc(var(--phone-status-space) + var(--edge-tail) * .86),
+      transparent 100%);
   }
 }
 #phone-scroll-fade::after {
-  inset-block-end:0;height:clamp(35px,6.7dvh,65px);
-  background:linear-gradient(to top,var(--liquid-page) 0%,var(--liquid-page) 10%,transparent 100%);
+  --edge-tail:clamp(55px,9dvh,90px);
+  inset-block-end:0;
+  height:calc(var(--phone-bottom-space) + var(--edge-tail));
+  background:linear-gradient(to top,var(--liquid-page) 0%,transparent 100%);
+}
+@supports (color:color-mix(in srgb,black,transparent)) {
+  #phone-scroll-fade::after {
+    background:linear-gradient(to top,
+      var(--liquid-page) 0px, var(--liquid-page) calc(var(--phone-bottom-space) * .46),
+      color-mix(in srgb,var(--liquid-page) 86%,transparent) calc(var(--phone-bottom-space) + var(--edge-tail) * .04),
+      color-mix(in srgb,var(--liquid-page) 68%,transparent) calc(var(--phone-bottom-space) + var(--edge-tail) * .24),
+      color-mix(in srgb,var(--liquid-page) 43%,transparent) calc(var(--phone-bottom-space) + var(--edge-tail) * .45),
+      color-mix(in srgb,var(--liquid-page) 20%,transparent) calc(var(--phone-bottom-space) + var(--edge-tail) * .68),
+      color-mix(in srgb,var(--liquid-page) 6%,transparent) calc(var(--phone-bottom-space) + var(--edge-tail) * .86),
+      transparent 100%);
+  }
+}
+@media(max-height:500px) {
+  #phone-scroll-fade::before {--edge-tail:37px;}
+  #phone-scroll-fade::after {--edge-tail:44px;}
 }
 #phone-scroll-fade.can-fade-top::before,#phone-scroll-fade.can-fade-bottom::after {opacity:1;}
 #app-root[data-motion-view=vocab] .phone-vocab-toolbar {z-index:25;}
 body.phone-typing #phone-scroll-fade,.tv-pip #phone-scroll-fade,
 body:has(.movie-expanded, .media-hub[data-mode=tv], .media-hub[data-mode=movie]) #phone-scroll-fade {display:none;}
 @media(prefers-reduced-motion:no-preference) {
-  #phone-scroll-fade::before,#phone-scroll-fade::after {transition:opacity 155ms ease-out;}
+  #phone-scroll-fade::before,#phone-scroll-fade::after {transition:opacity 215ms cubic-bezier(.22,.61,.36,1);}
 }
 @media(prefers-contrast:more) {
   #phone-scroll-fade {display:none;}
@@ -444,16 +485,6 @@ body {
 .tv-pip body,body:has(.movie-expanded) { --phone-status-space:0px; }
 #phone-header {top:calc(var(--phone-status-space) + 6px);}
 #phone-header.phone-tucked {transform:translateY(calc(-100% - var(--phone-status-space) - 12px));}
-#phone-scroll-fade::before {
-  height:calc(var(--phone-status-space) + clamp(25px,4.3dvh,42px));
-}
-@supports (mask-image:linear-gradient(black,transparent)) {
-  #phone-scroll-fade::before {
-    mask-image:linear-gradient(to bottom,
-      #000 0px,#000e calc(var(--phone-status-space) * .53),
-      #000a calc(var(--phone-status-space) + 7px),transparent 100%);
-  }
-}
 @media(min-height:630px) {
   body:not(.phone-typing) #app-root[data-motion-view=vocab] .phone-vocab-toolbar:not(.phone-vocab-filters-open) {
     top:calc(var(--phone-status-space) + 65px);
@@ -482,12 +513,6 @@ body:not(.phone-typing) {--tabs-height:calc(74px + var(--phone-bottom-space));}
   #phone-tabs {height:44px;}
 }
 #app-root[data-motion-view] {padding-bottom:calc(var(--tabs-height) + 12px);}
-#phone-scroll-fade::after {
-  height:calc(var(--phone-bottom-space) + clamp(36px,6.7dvh,65px));
-  background:linear-gradient(to top,
-    var(--liquid-page) 0px, var(--liquid-page) calc(var(--phone-bottom-space) * .48),
-    transparent 100%);
-}
 body :is(.phone-sheet,#wifi-dialog,#android-library),
 body div[id$="-modal"][role=dialog] > div:first-child {
   padding-bottom:max(16px,calc(var(--phone-bottom-space) + 8px));
@@ -502,9 +527,6 @@ body #phone-break-ready {inset-block-end:calc(var(--tabs-height) + 16px);}
   }
   #phone-header.phone-tucked,#phone-tabs.phone-tucked {
     transition:transform 285ms cubic-bezier(.38,.04,.35,1),opacity 185ms ease-in 35ms;
-  }
-  body:not(.phone-typing) #app-root[data-motion-view=vocab] .phone-vocab-toolbar:not(.phone-vocab-filters-open) {
-    transition:top 275ms cubic-bezier(.22,.68,.25,1);
   }
 }
 
@@ -539,6 +561,9 @@ html[data-android-app]:not(.dark) #app-loader .skeleton-box {
     background:Canvas;
   }
 }
+
+#phone-scroll-fade {contain:layout paint style}
+
 
 /* The indicator drops out from under the controls, directly on the page background. */
 html[data-android-app] {overscroll-behavior-y:none;}

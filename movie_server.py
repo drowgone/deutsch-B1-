@@ -44,6 +44,7 @@ catalog = {}
 _backup_tickets = {}
 _backup_tickets_lock = threading.Lock()
 lock = threading.Lock()
+_quiz_speech_slots = threading.BoundedSemaphore(2)
 
 
 class StudyTransferSignals:
@@ -88,6 +89,7 @@ def german(stream):
 
 # Indexing and subtitle extraction must stay available during a long conversion.
 indexers = ThreadPoolExecutor(max_workers=2)
+recording_indexers = ThreadPoolExecutor(max_workers=1)
 encoder = ThreadPoolExecutor(max_workers=1)
 sources = {}
 plans = {}
@@ -366,6 +368,9 @@ def clean_trash():
                 purge_video(path)
 
 
+catalog_scan_wake = threading.Event()
+
+
 def watch():
     previous = set()
     next_cleanup = 0
@@ -402,11 +407,13 @@ def watch():
                 entry = catalog[key]
                 external[key] = {t["id"]: path for t,path in sidecars}
                 entry["files"] = [t for t,_ in sidecars]
-                start = key in previous and entry["status"] == "pending"
+                # TV recordings are linked only after muxing completes: no extra stability scan.
+                start = (key in previous or entry.get("recordingId")) and entry["status"] == "pending"
                 if start:
                     entry["status"] = "probing"
+                is_final_recording = bool(entry.get("recordingId"))
             if start:
-                indexers.submit(index_movie, path, key)
+                (recording_indexers if is_final_recording else indexers).submit(index_movie, path, key)
         with lock:
             for key in catalog.keys() - seen:
                 del catalog[key]
@@ -414,7 +421,8 @@ def watch():
                 sources.pop(key, None)
                 plans.pop(key, None)
         previous = seen
-        time.sleep(1)
+        catalog_scan_wake.wait(1)
+        catalog_scan_wake.clear()
 
 
 def publish_recording(out, title, session):
@@ -434,6 +442,7 @@ def publish_recording(out, title, session):
                 marker.write_text(session, encoding="ascii")
                 try:
                     os.link(out, target)
+                    catalog_scan_wake.set()
                     return stem
                 except FileExistsError:
                     marker.unlink(missing_ok=True)
@@ -679,6 +688,48 @@ class Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
+    def quiz_pronunciation(self, origin):
+        if (self.mobile or self.command != "POST" or origin != "http://" + self.headers["Host"]
+                or self.headers.get_all("X-Deutsch-Quiz-Speech") != ["1"]):
+            return self.send_error(403)
+        if self.headers.get_content_type() != "application/json":
+            return self.send_error(415)
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= 2048:
+                return self.send_error(413)
+            data = json.loads(self.rfile.read(size))
+            text = data.get("text", "").strip() if isinstance(data, dict) and isinstance(data.get("text"), str) else ""
+            if not text or len(text) > 160 or not text.isprintable():
+                return self.send_error(400)
+            spoken = text.encode("utf-8")
+        except (ValueError, RecursionError):
+            return self.send_error(400)
+        binary = shutil.which("espeak-ng")
+        if not binary or not _quiz_speech_slots.acquire(blocking=False):
+            return self.send_error(503)
+        try:
+            wave = bytearray(subprocess.run([binary, "-v", "de", "--stdout", "--stdin"],
+                input=spoken, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                timeout=3, check=True).stdout)
+        except (subprocess.SubprocessError, OSError):
+            return self.send_error(503)
+        finally:
+            _quiz_speech_slots.release()
+        if len(wave) < 44 or wave[:4] != b"RIFF" or wave[36:40] != b"data":
+            return self.send_error(503)
+        # stdout uses placeholder sizes because it cannot seek back through the pipe.
+        wave[4:8] = (len(wave) - 8).to_bytes(4, "little")
+        wave[40:44] = (len(wave) - 44).to_bytes(4, "little")
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/wav")
+        self.send_header("Content-Length", str(len(wave)))
+        self.end_headers()
+        try:
+            self.wfile.write(wave)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
     def serve(self, body):
         framing = ("Host", "Origin", "Content-Length", "Content-Type", "X-Deutsch-Profile", "X-TV-Metadata")
         if (self.headers.get("Transfer-Encoding") is not None
@@ -691,6 +742,8 @@ class Handler(BaseHTTPRequestHandler):
                 not self.mobile and self.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}):
             return self.send_error(403)
         path = unquote(urlsplit(self.path).path)
+        if path == "/api/quiz-pronunciation":
+            return self.quiz_pronunciation(origin)
         thumbnail = re.fullmatch(r"/api/(movies|movie-trash)/([0-9a-f]{32})/thumbnail", path)
         if thumbnail and self.command in {"GET", "HEAD"}:
             with lock:

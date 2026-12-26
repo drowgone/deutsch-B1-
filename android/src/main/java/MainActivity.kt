@@ -159,16 +159,17 @@ class MainActivity : Activity() {
                             .replace("script-src 'self';", "script-src 'self' 'nonce-$nonce';")
                             .replace("<script src=\"assets/initial-theme.js\"></script>",
                                 "<script nonce='$nonce'>document.documentElement.setAttribute('data-android-app','');document.documentElement.classList.toggle('dark',$bootDark);window.androidBase='${link.base}';window.androidNight=${systemDark()};window.androidStatusTop=$webStatusInset;window.androidNavigationBottom=$webNavigationInset</script>")
-                            .replace("</head>", "<script src='android.js?v=6'></script><script src='phone-ui.js?v=14'></script><script src='phone-player.js'></script><script src='phone-guide.js?v=1'></script><link rel='stylesheet' href='android.css?v=2'><link rel='stylesheet' href='phone-player.css'><link rel='stylesheet' href='phone-glass.css?v=20'><link rel='stylesheet' href='phone-guide.css?v=1'></head>")
+                            .replace("</head>", "<script src='android.js?v=12'></script><script src='phone-ui.js?v=16'></script><script src='phone-player.js'></script><link rel='stylesheet' href='android.css?v=6'><link rel='stylesheet' href='phone-player.css'><link rel='stylesheet' href='phone-glass.css?v=20'></head>")
                         WebResourceResponse("text/html", "UTF-8", page.byteInputStream())
                     } else {
                         val mime = when (name.substringAfterLast('.')) {
                             "js" -> "text/javascript"
                             "css" -> "text/css"
+                            "wav" -> "audio/wav"
                             else -> URLConnection.guessContentTypeFromName(name) ?: "application/octet-stream"
                         }
                         val stream = if (name == "assets/guide.js") "".byteInputStream() else assets.open(name)
-                        WebResourceResponse(mime, "UTF-8", stream)
+                        WebResourceResponse(mime, if (mime.startsWith("audio/")) null else "UTF-8", stream)
                     }
                 } catch (_: java.io.IOException) {
                     WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), "".byteInputStream())
@@ -239,9 +240,10 @@ class MainActivity : Activity() {
                     "widget-gallery" -> web.post {
                         startActivity(Intent(this@MainActivity,WidgetGallery::class.java))
                     }
-                    "library" -> {
-                        val status = JSONObject(link.status())
-                        result.confirm(status.toString())
+                    "library", "sync-profile", "sync-status" -> {
+                        val action=data.optString("action")
+                        if (action == "sync-profile") link.retrySync()
+                        result.confirm(if (action == "library") link.status() else link.syncStatus())
                         return true
                     }
                     "view" -> {
@@ -254,6 +256,7 @@ class MainActivity : Activity() {
                     }
                     "recording" -> {
                         recording = data.optBoolean("active")
+                        updateScrollRefreshPreference(hasWindowFocus())
                         web.keepScreenOn = recording
                         if (pipSupported) setPictureInPictureParams(pipParams())
                         if (!recording && isInPictureInPictureMode) moveTaskToBack(true)
@@ -537,6 +540,7 @@ class MainActivity : Activity() {
     }
 
     private fun hidePlayerBars() {
+        updateScrollRefreshPreference(false)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
         if (Build.VERSION.SDK_INT >= 30) {
             window.insetsController?.apply {
@@ -547,6 +551,7 @@ class MainActivity : Activity() {
     }
 
     private fun theme() {
+        updateScrollRefreshPreference(hasWindowFocus())
         if (immersive || fullscreen != null) {
             hidePlayerBars()
             return
@@ -554,6 +559,26 @@ class MainActivity : Activity() {
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
         if (Build.VERSION.SDK_INT >= 30) window.insetsController?.show(android.view.WindowInsets.Type.systemBars())
         applyWindowSurfaces()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun updateScrollRefreshPreference(focused: Boolean) {
+        val power = getSystemService(android.os.PowerManager::class.java)
+        val panel = if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay
+        val preferred = if (focused && !recording && !immersive && fullscreen == null &&
+            !isInPictureInPictureMode && power?.isPowerSaveMode != true && panel != null) {
+            val mode = panel.mode
+            // Prefer up to a 120 Hz mode at the current resolution. The system
+            // still decides what it can honor; never change device settings.
+            panel.supportedModes.asSequence()
+                .filter { it.physicalWidth == mode.physicalWidth && it.physicalHeight == mode.physicalHeight }
+                .map { it.refreshRate }.filter { it > 60.5f && it <= 120.5f }.maxOrNull() ?: 0f
+        } else 0f
+        val attrs = window.attributes
+        if (attrs.preferredRefreshRate != preferred) {
+            attrs.preferredRefreshRate = preferred
+            window.attributes = attrs
+        }
     }
 
     private fun bootBlend(color: Int): Int = bootColorEvaluator.evaluate(bootProgress, bootColor, color) as Int
@@ -637,6 +662,14 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        link.movieCompletion { marker ->
+            web.post {
+                if(!isDestroyed) web.evaluateJavascript(
+                    "window.studyTransferFeedback?.videoReceipt("+JSONObject.quote(marker)+",true)",null)
+            }
+        }
+        link.movieForeground(true)
+        updateScrollRefreshPreference(hasWindowFocus())
         BreakAlarm.foreground = true
         BreakAlarm.clear(this)
         web.evaluateJavascript("if(window.androidNotice) { androidNotice.allowed=${noticesAllowed()}; if(document.querySelector('[data-motion-view]')) syncFocusTimer(); }", null)
@@ -647,12 +680,14 @@ class MainActivity : Activity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        updateScrollRefreshPreference(hasWindowFocus())
         if (immersive || fullscreen != null) hidePlayerBars()
         web.evaluateJavascript("window.androidNight=${systemDark()};window.applyTheme?.()", null)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        updateScrollRefreshPreference(hasFocus)
         if (hasFocus && (immersive || fullscreen != null)) hidePlayerBars()
     }
 
@@ -688,6 +723,7 @@ class MainActivity : Activity() {
 
     override fun onPictureInPictureModeChanged(active: Boolean, config: Configuration) {
         super.onPictureInPictureModeChanged(active, config)
+        updateScrollRefreshPreference(!active && hasWindowFocus())
         web.evaluateJavascript("window.androidPip?.($active)", null)
     }
 
@@ -721,7 +757,10 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        link.movieCompletion(null)
+        link.movieForeground(false)
         stopEcoZoom()
+        updateScrollRefreshPreference(false)
         BreakAlarm.foreground = false
         previewId?.let { sampleEvent(it,"done") }
         val selector = if (recording) "video:not(.tv-console video)" else "video"

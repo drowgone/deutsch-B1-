@@ -2,12 +2,12 @@
   // Both screens render the same receive effect; only desktop polls the local server.
   if (location.protocol !== 'http:' || !['localhost','127.0.0.1'].includes(location.hostname)) return;
   const phone = !!window.androidBase;
-  const receivedKinds = new Set();
+  const receivedKinds = new Set(), separateKinds=new Set();
   const labels = {lesson:'Dars',video:'Video',subtitle:'Subtitr',reading:'O‘qish matni',
     exercise:'Mashq',vocabulary:'Lug‘at'};
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let cursor = '', timer = 0, inFlight = false, playing = false, visibility = 0;
-  let activeKinds = null, playingVisibility = -1, phoneReadyTimer = 0;
+  let activeKinds = null, activeOrigin = "", playingVisibility = -1, phoneReadyTimer = 0;
   const library = {customLessons:'lesson',customReadingTexts:'reading',
     customGoetheTasks:'exercise',customWords:'vocabulary'};
 
@@ -26,7 +26,7 @@
     return bytes;
   }
 
-  function largeProfileKinds(before,after) {
+  function profileWaveKinds(before,after,background=false) {
     const encode=new TextEncoder();
     const kinds=new Set();
     let bytes=0;
@@ -43,22 +43,8 @@
       }
       if(category){bytes+=category;kinds.add(kind);}
     }
-    return bytes>=LARGE_BYTES ? [...kinds] : [];
-  }
-
-  function videoCheckpoint() {
-    try {
-      const status=JSON.parse(window.prompt('deutsch-android','{"action":"library"}')||'{}');
-      if(!status.paired || !status.wifi || typeof status.videoReceipt!=='string')return null;
-      const marker=/^([a-f0-9-]{36}):([0-9]+):([0-9]+)$/.exec(status.videoReceipt);
-      if(marker)return {epoch:marker[1],count:Number(marker[2]),bytes:Number(marker[3])};
-    } catch {}
-    return null;
-  }
-
-  function completedLargeVideo(before,after) {
-    return !!before && !!after && before.epoch===after.epoch &&
-      after.count>before.count && after.bytes-before.bytes>=LARGE_BYTES;
+    if(bytes>=LARGE_BYTES)return [...kinds];
+    return background && kinds.has('lesson') ? ['lesson'] : [];
   }
 
   const cards = [
@@ -244,7 +230,8 @@
     };
   }
 
-  function phoneOrigin() {
+  function phoneOrigin(origin) {
+    if(origin==='corner')return [Math.max(0,innerWidth-12),Math.max(0,innerHeight-12)];
     // Top centre of the safe area. No access to the camera is needed.
     const inset=Number(window.androidStatusTop)||24;
     return [innerWidth/2,Math.max(7,Math.min(30,inset*.48))];
@@ -337,11 +324,11 @@
     catch { /* Some non-native previews expose no Android bridge. */ }
   }
 
-  function paint() {
+  function paint(origin) {
     if (document.hidden) return Promise.resolve();
     let anchorX,anchorY;
     if (phone) {
-      [anchorX,anchorY]=phoneOrigin();
+      [anchorX,anchorY]=phoneOrigin(origin);
     } else {
       const button=document.getElementById('wifi-link');
       if (!button) return Promise.resolve();
@@ -378,7 +365,7 @@
   }
 
   async function play() {
-    if (playing || document.hidden || !receivedKinds.size) return;
+    if (playing || document.hidden || (!receivedKinds.size && !separateKinds.size)) return;
     if (phone && document.getElementById('app-root')?.getAttribute('aria-busy') === 'true') {
       clearTimeout(phoneReadyTimer);
       phoneReadyTimer = setTimeout(play,300);
@@ -386,37 +373,76 @@
     }
     playing = true;
     try {
-      while (receivedKinds.size && !document.hidden) {
-        activeKinds = new Set(receivedKinds);
-        receivedKinds.clear();
+      while ((receivedKinds.size || separateKinds.size) && !document.hidden) {
+        const bucket=receivedKinds.size ? receivedKinds : separateKinds;
+        activeOrigin=bucket===separateKinds ? 'corner' : 'camera';
+        activeKinds = new Set(bucket);
+        bucket.clear();
         playingVisibility = visibility;
-        await paint();
+        await paint(activeOrigin);
         if (!document.hidden && (phone || playingVisibility === visibility)) {
           const names = Object.keys(labels).filter(kind => activeKinds.has(kind)).map(kind => labels[kind]);
           const title = names.length ? names.map((name,index) => index ? name.toLowerCase() : name).join(', ') : 'Ma’lumot';
           if (typeof showToast === 'function') showToast(title+' qo‘shildi.', 'success');
         } else if (phone) {
-          for (const kind of activeKinds) receivedKinds.add(kind);
+          for (const kind of activeKinds) bucket.add(kind);
         }
         activeKinds = null;
       }
-    } finally { activeKinds = null; playing = false; }
+    } finally { activeKinds = null; activeOrigin=''; playing = false; }
   }
 
-  function receive(kinds) {
-    const target = activeKinds && playingVisibility === visibility ? activeKinds : receivedKinds;
+  function receive(kinds,origin='camera') {
+    const matchesActive=activeKinds && origin===activeOrigin && playingVisibility===visibility;
+    const target=matchesActive ? activeKinds : origin==='corner' ? separateKinds : receivedKinds;
     for (const kind of kinds) target.add(kind);
     play();
   }
 
   if (phone) {
-    window.studyTransferFeedback = {largeProfileKinds,videoCheckpoint,completedLargeVideo,
+    let held=false,lastVideo,announcedVideo;
+    const deferred=new Set();
+    try {lastVideo=sessionStorage.getItem('eco-completed-video-v2');announcedVideo=sessionStorage.getItem('eco-announced-video-v2');} catch {}
+    function flushBackground() {
+      if(held || document.hidden || !deferred.size)return;
+      const kinds=[...deferred];deferred.clear();
+      receive(kinds,'corner');
+    }
+    function afterBackground(kinds) {
+      if(!Array.isArray(kinds))return;
+      for(const kind of kinds)if(Object.hasOwn(labels,kind))deferred.add(kind);
+      flushBackground();
+    }
+    window.studyTransferFeedback = {
+      largeProfileKinds:profileWaveKinds,
+      backgroundProfileKinds:(before,after)=>profileWaveKinds(before,after,true),
+      afterBackground,
+      holdPull() {held=true;},
       afterPull(kinds) {
-        if (document.hidden || !Array.isArray(kinds)) return;
-        const eligible=kinds.filter(kind=>Object.hasOwn(labels,kind));
-        if (eligible.length) receive(eligible);
+        held=false;
+        const eligible=Array.isArray(kinds) ? kinds.filter(kind=>Object.hasOwn(labels,kind)) : [];
+        if(eligible.length && !document.hidden)receive(eligible,'camera');
+        flushBackground();
+      },
+      videoReceipt(receipt, completedNow=false) {
+        if(typeof receipt!=='string')return;
+        const marker=/^([a-f0-9-]{36}):([0-9]+):([0-9]+):([0-9]+)$/.exec(receipt);
+        if(!marker)return;
+        const count=Number(marker[4]), prev=lastVideo?.split(':')||[];
+        if(prev[0]===marker[1] && count<Number(prev[1]))return;
+        const current=marker[1]+':'+count;
+        const isNew=count>0 && current!==announcedVideo &&
+          (completedNow || (prev[0]===marker[1] && count>Number(prev[1])));
+        lastVideo=current;
+        try {sessionStorage.setItem('eco-completed-video-v2',lastVideo);} catch {}
+        if(isNew){
+          announcedVideo=current;
+          try {sessionStorage.setItem('eco-announced-video-v2',current);} catch {}
+          afterBackground(['video']);
+        }
       }
     };
+    document.addEventListener('visibilitychange',()=>{flushBackground();play();});
     return;
   }
 

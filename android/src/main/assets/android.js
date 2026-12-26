@@ -110,12 +110,17 @@
     return box;
   };
   window.androidBack=()=>{
-    if(window.phoneGuide?.close())return true;
+    const scanner=document.querySelector('#wifi-dialog[data-scanner=open] [data-scanner-back]');
+    if(scanner){scanner.click();return true;}
     if(document.querySelector('#focus-rest[open]'))return true;
+    const quizHistory=document.querySelector('.quiz-history-dialog[open]');
+    if(quizHistory){quizHistory.close();return true;}
     const floating=CSS.supports('selector(:popover-open)') && document.querySelector(':popover-open');
     if(floating){document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));return true;}
     const menu=document.querySelector('.tv-context:not([hidden]),.movie-context:not([hidden])');
     if(menu){menu.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));return true;}
+    const quiz=document.querySelector('.android-quiz-focus[open] [data-action="quiz-exit"]');
+    if(quiz){quiz.click();return true;}
     const dialog=document.querySelector('dialog[open]');
     if(dialog){dialog.requestClose?.();return true;}
     if(getOpenModal()){closeAllModals();return true;}
@@ -265,37 +270,66 @@ document.addEventListener('DOMContentLoaded',()=>{
 
 // Do not activate the profile writer or render bundled lessons before enrollment.
 window.firstPhoneProfile = async hasCache => {
-  const paired=()=>JSON.parse(prompt('deutsch-android','{"action":"library"}')).paired;
+  const linkStatus=()=>{
+    try{return JSON.parse(prompt('deutsch-android','{"action":"library"}')||'{}');}catch{return {};}
+  };
+  const paired=()=>linkStatus().paired===true;
   const cacheKey='phone-base-lessons-v1';
   const cached=JSON.parse(localStorage.getItem(cacheKey)||'null');
-  if(hasCache && paired() && Array.isArray(cached) && !await idbGet('phone-first-import-v1')){
+  const canReuseLessons=hasCache && Array.isArray(cached) && !await idbGet('phone-first-import-v1');
+  if(paired() && canReuseLessons){
     BUILTIN_LESSONS.push(...cached);
     return;
   }
-  if(!hasCache){try{await window.phoneGuide?.firstOpen();}catch{ /* pairing must always remain available */ }}
   const key='phone-first-import-v1';
   let saved=await idbGet(key) || {};
   const welcome=document.createElement('dialog');
   welcome.id='phone-welcome';
+  welcome.className='pair-dialog';
   welcome.setAttribute('aria-labelledby','phone-welcome-title');
-  welcome.innerHTML=`<strong>Deutsch B1</strong><h1 id="phone-welcome-title">Platformaga ulash</h1>
-    <button type="button" data-link>QR kod orqali ulash</button>
-    <button type="button" data-help>Avatarli qo‘llanma</button>
+  welcome.innerHTML=`<div class="pair-titlebar"><h1 id="phone-welcome-title">Deutsch B1</h1></div>
+    ${window.pairingJourney?.markup()||''}
+    <p class="pair-instruction" data-welcome-info>Avval kompyuterdagi platforma bilan ulaning.</p>
+    <button type="button" data-link>Ulanishni boshlash</button>
     <div data-progress hidden><progress aria-label="Yuklangan darslar"></progress><p data-count></p></div>
-    <p role="status"></p>`;
+    <p class="pair-status" role="status"></p>
+    <button type="button" data-retry hidden>Hozir qayta tekshirish</button>
+    <button type="button" data-relink hidden>QR bilan qayta ulanish</button>`;
   document.body.append(welcome);
   const q=s=>welcome.querySelector(s), status=q('[role=status]');
+  const set=(node,text)=>{if(node.textContent!==text)node.textContent=text;};
+  let showing=false, retryNow;
+  const paintStage=(phase,tone='normal')=>window.pairingJourney?.paint(welcome,phase,tone);
+  function showWelcome(){
+    if(!showing){
+      welcome.showModal();
+      showing=true;
+    }
+  }
+  function beginLink(){
+    openWifi({manual:true,first:true,onExit:()=>{
+      if(!paired()){paintStage('prepare');showWelcome();}
+    }});
+  }
   welcome.oncancel=e=>e.preventDefault();
-  q('[data-link]').onclick=openWifi;
-  q('[data-help]').onclick=()=>window.phoneGuide?.fromWelcome();
-  welcome.showModal();
-  if(!paired())openWifi();
+  q('[data-link]').onclick=beginLink;
+  q('[data-relink]').onclick=beginLink;
+  q('[data-retry]').onclick=()=>retryNow?.();
+  if(paired())showWelcome();else beginLink();
   const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  function waitForRetry(ms){
+    return new Promise(resolve=>{
+      const finish=()=>{clearTimeout(timer);retryNow=undefined;resolve();};
+      const timer=setTimeout(finish,ms);
+      retryNow=finish;
+    });
+  }
   async function fetchPart(query){
     const response=await fetch(androidBase+'/api/study-profile?'+query,{
       headers:{'X-Deutsch-Profile':'1'},cache:'no-store',signal:AbortSignal.timeout(15000)
     });
-    if(response.status===409)delete saved.manifest;
+    if([401,403,409].includes(response.status))delete saved.manifest;
+    if([401,403].includes(response.status))throw Error('relink');
     if(!response.ok)throw Error('network');
     return response.json();
   }
@@ -312,15 +346,24 @@ window.firstPhoneProfile = async hasCache => {
     }
     q('progress').max=Math.max(1,unique.size);
     q('progress').value=unique.size?lessons:1;
-    q('[data-count]').textContent=`Darslar · ${lessons} / ${unique.size}　So‘zlar · ${words} / ${totalWords}`;
+    set(q('[data-count]'),`Darslar · ${lessons} / ${unique.size}　So‘zlar · ${words} / ${totalWords}`);
   }
   while(true){
     if(document.hidden){await delay(900);continue}
     const linked=paired();
     q('[data-link]').hidden=linked;
-    if(!linked){await delay(900);continue}
+    if(!linked || document.querySelector?.('#wifi-dialog[open]')){await delay(500);continue}
+    if(canReuseLessons){
+      BUILTIN_LESSONS.push(...cached);
+      welcome.close();welcome.remove();
+      return;
+    }
+    showWelcome();
     try{
-      status.textContent='Platforma bilan sinxronlanmoqda…';
+      paintStage('sync');
+      q('[data-retry]').hidden=true;q('[data-relink]').hidden=true;
+      set(q('[data-welcome-info]'),'Ulanish tayyor. Darslar va lug‘at telefonga saqlanadi.');
+      set(status,'Platforma bilan sinxronlanmoqda…');
       if(!saved.manifest){
         const manifest=await fetchPart('phone-import');
         if(!Array.isArray(manifest.entries))throw Error('server');
@@ -341,13 +384,22 @@ window.firstPhoneProfile = async hasCache => {
       (profile.state??={}).customLessons=group('custom');
       localStorage.setItem(cacheKey,JSON.stringify(base));
       BUILTIN_LESSONS.push(...base);
+      paintStage('done','success');
+      set(status,'✓ Darslar va lug‘at tayyor');
+      await delay(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : 300);
       welcome.close();welcome.remove();
       return profile;
     }catch(error){
-      status.textContent=error.message==='storage'?'Telefonda saqlash uchun bo‘sh joyni tekshiring.':
-        error.message==='server'?'Kompyuterdagi Deutsch B1 serverini yangilang va qayta ishga tushiring. Darslar avtomatik yuklanadi.':
-        'Platforma javobi kutilmoqda. Aloqa tiklanganda yuklash davom etadi.';
-      await delay(2000);
+      const storage=error.message==='storage'||error.name==='QuotaExceededError';
+      const relink=error.message==='relink';
+      paintStage('sync','warning');
+      q('[data-retry]').hidden=false;
+      q('[data-relink]').hidden=!relink;
+      set(status,storage?'Telefonda bo‘sh joy ajrating, keyin «Hozir qayta tekshirish»ni bosing.':
+        relink?'Kompyuter ruxsat bermadi. QR bilan qayta ulaning.':
+        error.message==='server'?'Kompyuterdagi Deutsch B1 serverini yangilang. Dars yuklash yana davom etadi.':
+        'Wi‑Fi yoki server bilan aloqa uzildi. Yuklangan darslar saqlandi; aloqa tiklansa davom etadi.');
+      await waitForRetry(storage||relink ? 6500 : 2200);
     }
   }
 };

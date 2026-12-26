@@ -9,7 +9,7 @@ internal data class Entry(val id: String, val de: String, val uz: String, val ar
 }
 
 internal data class Round(val question: String, val solution: String, val options: List<String> = emptyList(),
-                          val answer: String = "")
+                          val answer: String = "", val clue: String = "")
 
 internal fun eligible(items: List<Entry>, mode: String, level: String, difficulty: String, today: LocalDate) =
     items.filter {
@@ -28,30 +28,34 @@ internal fun pick(items: List<Entry>, id: String, day: LocalDate, advance: Boole
     return items[index]
 }
 
-internal fun round(mode: String, e: Entry, items: List<Entry>): Round {
+internal fun round(mode: String, e: Entry, items: List<Entry>, reverseCard: Boolean = false): Round {
     val rng = Random(e.id.hashCode())
     val both = e.full + " · " + e.uz
-    fun choose(question: String, answer: String, others: List<String>, n: Int = 1): Round {
-        val choices = others.distinct().filter { !it.equals(answer,true) }.shuffled(rng).take(n)
-        return if (choices.isEmpty()) Round(question,both)
-        else Round(question,both,(choices + answer).shuffled(rng),answer)
+    fun choose(question: String, answer: String, others: List<String>, n: Int = 2, clue: String = ""): Round {
+        val choices = others.filter { it.isNotBlank() && !it.equals(answer,true) }
+            .distinctBy { it.lowercase() }.shuffled(rng).take(n)
+        return if (choices.isEmpty()) Round(question,both,clue=clue)
+        else Round(question,both,(choices + answer).shuffled(rng),answer,clue)
     }
     return when (mode) {
-        "articles" -> Round(e.de,both,listOf("der","die","das"),e.article)
+        "articles" -> Round(e.de,both,listOf("der","die","das"),e.article,e.uz)
         "spell" -> {
             val i = e.de.indices.filter { e.de[it].isLetter() }.randomOrNull(rng)
             if (i == null) Round(e.uz,e.full) else {
                 val ch = e.de[i]
                 val letters = if (ch.lowercaseChar() in "aeiouäöü") "aeiouäöü" else "bcdfghjklmnpqrstvwxyzß"
-                choose(e.de.replaceRange(i,i+1,"_") + " · " + e.uz, ch.toString(),
-                    letters.map { if (ch.isUpperCase()) it.uppercase() else it.toString() },2)
+                choose(e.de.replaceRange(i,i+1,"_"), ch.toString(),
+                    letters.map { if (ch.isUpperCase()) it.uppercase() else it.toString() },clue=e.uz)
             }
         }
         "builder" -> {
             val words = e.de.split(" ")
             val i = if (words.size > 2) rng.nextInt(1, words.lastIndex) else 0
             val question = words.mapIndexed { j,w -> if (j == i) "___" else w }.joinToString(" ")
-            choose(question,words[i],words.filter { it.lastOrNull()?.isLetter() == true })
+            val fillers = words.filter { it.lastOrNull()?.isLetter() == true } +
+                items.asSequence().filter { it.id != e.id && it.level == e.level }
+                    .take(12).flatMap { it.de.split(' ').asSequence() }.filter { it.all(Char::isLetter) }.toList()
+            choose(question,words[i],fillers,clue=e.uz)
         }
         "quiz","match" -> {
             val reverse = mode == "match"
@@ -60,6 +64,8 @@ internal fun round(mode: String, e: Entry, items: List<Entry>): Round {
             val valid = items.filter { prompt(it).equals(prompt(e),true) }.map { value(it).lowercase() }.toSet()
             choose(prompt(e),value(e),items.map(::value).filter { it.lowercase() !in valid })
         }
+        "flashcards" -> if (reverseCard) Round(e.uz,e.full) else Round(e.full,e.uz)
+        "srs" -> Round(e.full,e.uz)
         else -> Round(e.full,both)
     }
 }

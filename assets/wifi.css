@@ -65,3 +65,195 @@
 #wifi-dialog .wifi-transfer dt,#wifi-dialog .wifi-transfer [data-speed-note] { font-size:.73rem; color:var(--text-muted) }
 #wifi-dialog .wifi-transfer dd { font-size:clamp(.9rem,4.1vw,1.1rem); font-weight:800; font-variant-numeric:tabular-nums }
 #wifi-dialog .wifi-transfer [data-speed-note] { margin:6px 0 0 }
+
+#wifi-dialog [data-qr-camera] {
+  display:block; position:relative; width:100%; height:min(34dvh,230px); margin:9px auto;
+  background:#020617; border-radius:14px; overflow:hidden;
+}
+#wifi-dialog [data-qr-camera] > :is(video,canvas,svg) {
+  position:absolute; inset:0; width:100%; height:100%; object-fit:contain; margin:0;
+}
+#wifi-dialog [data-qr-outline] polygon {
+  fill:#fbbf2424; stroke:#fbbf24; stroke-width:3px; stroke-linejoin:round;
+}
+#wifi-dialog [data-qr-state=verified] polygon {fill:#22c55e22;stroke:#4ade80;stroke-width:4px}
+#wifi-dialog [data-qr-success] {
+  position:absolute; bottom:8px; left:50%; transform:translateX(-50%); white-space:nowrap;
+  padding:.35em .7em; border-radius:999px; background:#14532d; color:white; font-weight:800;
+}
+#wifi-dialog [data-restart-pair] {
+  width:100%; min-height:42px; padding:8px; margin-top:7px; border-radius:11px;
+  border:1px solid var(--border-color,#64748b66); background:var(--bg-subtle,#f1f5f9);
+  color:var(--text-main,#0f172a); font-weight:750;
+}
+
+/* Shared first-connection journey, using the existing slate / amber palette. */
+:is(#wifi-dialog,#phone-welcome).pair-dialog {
+  --pair-paper: var(--liquid-card,var(--web-card,#f8fafc));
+  --pair-line: var(--liquid-stroke,var(--web-stroke,#cbd5e1));
+  --pair-ink: var(--text-main,#0f172a);
+  --pair-muted: var(--text-muted,#475569);
+  --pair-accent: #92400e;
+  --pair-badge: #fef3c7;
+  --pair-ring: #d97706;
+  --pair-good-ink: #166534;
+  --pair-good-fill: #dcfce7;
+  box-sizing:border-box;
+  width:min(490px,calc(100vw - 20px));
+  max-height:min(90dvh,780px);
+  padding:clamp(13px,3.8vw,22px);
+  border-color:var(--pair-line);
+  overscroll-behavior:contain;
+}
+.dark :is(#wifi-dialog,#phone-welcome).pair-dialog {
+  --pair-accent:#fde68a; --pair-badge:#3b2c1a; --pair-ring:#f59e0b;
+  --pair-good-ink:#bbf7d0; --pair-good-fill:#143322;
+}
+html[data-android-app] :is(#wifi-dialog,#phone-welcome).pair-dialog {
+  max-height:calc(100dvh - var(--phone-status-space,0px) - var(--phone-bottom-space,0px) - 24px);
+  border-radius:22px;
+}
+:is(#wifi-dialog,#phone-welcome).pair-dialog .pair-titlebar {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+}
+#wifi-dialog.pair-dialog [data-close] {width:44px;height:44px;flex:none;border-radius:12px}
+.pair-journey {display:grid;gap:10px;margin:4px 0 10px}
+.pair-journey ol {
+  margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:4px;text-align:center
+}
+.pair-journey li {
+  display:grid;gap:4px;justify-items:center;min-width:0;
+  color:var(--pair-muted);font-size:.71rem;line-height:1.18
+}
+.pair-journey li b {
+  display:grid;place-items:center;width:25px;height:25px;border-radius:50%;
+  border:1px solid var(--pair-line);background:var(--pair-paper);font-size:.74rem;
+}
+.pair-journey li[data-state=current] {color:var(--pair-accent);font-weight:800}
+.pair-journey li[data-state=current] b {background:var(--pair-badge);border-color:var(--pair-ring)}
+.pair-journey li[data-state=done] b {background:var(--pair-good-fill);color:var(--pair-good-ink);border-color:transparent}
+:is(#wifi-dialog,#phone-welcome).pair-dialog .pair-hero {
+  display:grid;grid-template-columns:42px minmax(0,1fr) auto;
+  align-items:center;gap:9px;padding:10px;border-radius:14px;
+  border:1px solid var(--pair-line);background:var(--pair-paper);color:var(--pair-ink);
+}
+:is(#wifi-dialog,#phone-welcome).pair-dialog .pair-hero > div {display:grid;gap:1px;min-width:0}
+.pair-hero [data-pair-label] {font-size:.72rem;font-weight:700;color:var(--pair-muted)}
+.pair-hero [data-pair-title] {font-size:1rem;font-weight:800;line-height:1.23;overflow-wrap:anywhere}
+.pair-hero .pair-glyph {
+  width:41px;height:41px;display:grid;place-items:center;border-radius:12px;
+  color:var(--pair-accent);background:var(--pair-badge);font-size:1.15rem;font-weight:800;
+}
+.pair-hero[data-tone=success] .pair-glyph {color:var(--pair-good-ink);background:var(--pair-good-fill)}
+.pair-hero[data-tone=warning] {border-color:var(--pair-ring)!important}
+.pair-hero [data-pair-clock] {font-variant-numeric:tabular-nums;color:var(--pair-accent);font-size:.82rem;font-weight:800}
+.pair-dialog .pair-status {
+  color:var(--pair-muted); line-height:1.42; font-weight:650;overflow-wrap:anywhere;
+}
+#wifi-dialog.pair-dialog :is([data-action-wifi],[data-scan]) {min-height:44px; font-size:.91rem}
+#wifi-dialog.pair-dialog [data-action-wifi]:disabled {opacity:.55}
+#wifi-dialog.pair-dialog [data-pair-qr] {
+  display:grid;justify-items:center;gap:6px;margin:9px 0 12px;padding:10px;
+  border-radius:14px;border:1px solid var(--pair-line);background:var(--pair-paper)
+}
+#wifi-dialog.pair-dialog [data-pair-image] {
+  display:block;width:min(40vw,168px);max-width:100%;height:auto;aspect-ratio:1;
+  border-radius:5px;image-rendering:pixelated;background:#fff;
+}
+#wifi-dialog.pair-dialog figcaption {text-align:center;color:var(--pair-muted);font-size:.74rem}
+#wifi-dialog.pair-dialog :is([data-manual-ip],[data-install-wrap]) {
+  padding:8px 9px;border:1px solid var(--pair-line);border-radius:10px;color:var(--pair-muted);
+}
+#wifi-dialog.pair-dialog [data-manual-ip] input {
+  margin-top:6px;border:1px solid var(--pair-line);border-radius:7px;color:var(--pair-ink);
+}
+#phone-welcome.pair-dialog [data-progress] progress {height:10px}
+:is(#wifi-dialog,#phone-welcome).pair-dialog :is(button,summary,input):focus-visible {
+  outline:2px solid var(--pair-ring);outline-offset:2px
+}
+:is(#wifi-dialog,#phone-welcome).pair-dialog [hidden] {display:none!important}
+@media(prefers-reduced-motion:no-preference){
+  .pair-hero.pair-stage-enter .pair-glyph {animation:pair-glyph-in .24s ease-out}
+  .pair-hero.pair-stage-enter [data-pair-title] {animation:pair-text-in .22s ease-out}
+  @keyframes pair-glyph-in {from {opacity:.5;transform:scale(.82)}}
+  @keyframes pair-text-in {from {opacity:.5;transform:translateY(3px)}}
+}
+
+#wifi-dialog :is([data-logout],[data-logout-confirm] button) {
+  min-height:44px;padding:.55rem .8rem;border-radius:12px;font-weight:750;
+}
+#wifi-dialog [data-logout] {width:100%;margin-top:.45rem;border:1px solid var(--border-color);color:#be123c}
+#wifi-dialog [data-logout-confirm] {margin-top:.5rem;padding:.65rem;border:1px solid var(--border-color);border-radius:12px}
+#wifi-dialog [data-logout-confirm] div {flex-wrap:wrap;justify-content:flex-end;border:0;margin:0;padding:0}
+#wifi-dialog [data-logout-confirm] button {color:var(--text-main)}
+#wifi-dialog [data-logout-confirm] [data-logout-accept] {background:#be123c;color:#fff}
+.dark #wifi-dialog [data-logout] {color:#fda4af}
+#wifi-dialog :is([data-logout],[data-logout-confirm] button):disabled {opacity:.55}
+
+/* Same visual hierarchy on both ends: stage, instruction, QR and actions. */
+#wifi-dialog.pair-dialog .pair-same-network {
+  display:flex;justify-content:flex-start;align-items:center;gap:8px;
+  padding:8px 10px;margin:0 0 8px;border-radius:12px;
+  border:1px solid var(--pair-line);color:var(--pair-muted);font-size:.78rem;
+}
+#wifi-dialog.pair-dialog .pair-same-network span {color:var(--pair-accent);font-size:1rem;flex:none}
+#wifi-dialog[data-pair-side=desktop].pair-dialog [data-pair-qr] {
+  margin:10px 0;padding:13px;gap:9px;
+  background:linear-gradient(150deg,var(--pair-badge),transparent 67%),var(--pair-paper);
+}
+#wifi-dialog[data-pair-side=desktop].pair-dialog [data-pair-image] {
+  width:min(224px,48vw,36dvh);border-radius:8px;
+}
+#wifi-dialog.pair-dialog [data-pair-qr] :is(strong,span) {display:block}
+#wifi-dialog.pair-dialog [data-pair-qr] strong {color:var(--pair-ink);font-size:.9rem;}
+#wifi-dialog.pair-dialog .pair-subactions {justify-content:flex-start;gap:8px;flex-wrap:wrap}
+#wifi-dialog.pair-dialog .pair-subactions button {
+  flex:1;min-height:44px;margin-top:6px;border-radius:12px;border:1px solid var(--pair-line);
+  padding:7px 12px;font-size:.84rem;font-weight:750;text-align:center;color:var(--pair-ink);
+}
+#wifi-dialog.pair-dialog [data-restart-pair] {color:var(--pair-accent);background:var(--pair-badge)}
+#wifi-dialog.pair-dialog [data-candidates] > div {background:var(--pair-paper);border-color:var(--pair-line)}
+#wifi-dialog.pair-dialog [data-install-wrap] {margin:10px 0 0}
+
+/* QR camera is a full-bleed view of the same dialog, not a second modal. */
+html body #wifi-dialog.pair-dialog[data-scanner=open] {
+  position:fixed;inset:0;margin:0;padding:0;border:0;border-radius:0;
+  width:100%;height:100dvh;max-width:none;max-height:none;
+  overflow:hidden;background:#020617;color:#fff;box-shadow:none;
+  -webkit-backdrop-filter:none;backdrop-filter:none;animation:none;
+  --qr-top:max(var(--phone-status-space,0px),env(safe-area-inset-top,0px));
+  --qr-bottom:max(var(--phone-bottom-space,0px),env(safe-area-inset-bottom,0px));
+}
+#wifi-dialog[data-scanner=open] > :not([data-qr-camera],.pair-status) {display:none}
+#wifi-dialog[data-scanner=open] [data-qr-camera] {
+  position:absolute;inset:0;width:100%;height:100%;margin:0;border-radius:0;
+}
+#wifi-dialog[data-scanner=open] [data-qr-camera] > :is(video,canvas,svg) {object-fit:cover}
+#wifi-dialog[data-scanner=open] .qr-camera-top {
+  position:absolute;inset:0 0 auto;padding:calc(var(--qr-top) + 10px) 14px 20px;
+  display:flex;justify-content:flex-start;align-items:center;gap:12px;
+  background:linear-gradient(#020617df,#02061700);
+}
+#wifi-dialog[data-scanner=open] [data-scanner-back] {
+  display:grid;place-items:center;width:46px;height:46px;flex:none;
+  color:#fff;background:#020617c9;border:1px solid #ffffff53;border-radius:50%;
+}
+#wifi-dialog[data-scanner=open] [data-scanner-back] svg {width:24px;height:24px}
+#wifi-dialog[data-scanner=open] .qr-camera-target {
+  position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);
+  width:min(68vw,49dvh,300px);aspect-ratio:1;
+  border:2px dashed #fff9;border-radius:22px;pointer-events:none;
+}
+#wifi-dialog[data-scanner=open] [data-qr-state=checking] .qr-camera-target,
+#wifi-dialog[data-scanner=open] [data-qr-state=verified] .qr-camera-target {display:none}
+#wifi-dialog[data-scanner=open] > .pair-status:not(:empty) {
+  position:absolute;inset:auto 14px calc(var(--qr-bottom) + 14px);margin:0;
+  padding:10px;border-radius:14px;background:#020617db;color:#fff;
+  text-align:center;pointer-events:none;
+}
+#wifi-dialog[data-scanner=open] [data-qr-success] {bottom:calc(var(--qr-bottom) + 68px)}
+
+#wifi-dialog [data-probe-status] {margin:0;font-size:.82rem;}
+#wifi-dialog [data-probe-state="ok"] {color:var(--text-main);font-weight:600;}
+#wifi-dialog [data-action-wifi][aria-busy="true"] {cursor:progress;opacity:.65;}

@@ -291,7 +291,58 @@ body:has(#speech-captions:not([hidden])) #toast-container {bottom:calc(var(--tab
 #app-root :is(.practice-panel,.card-study,.card-filters) button {min-height:44px;min-width:0;white-space:normal;overflow-wrap:anywhere}
 #app-root .practice-match {grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem}
 #app-root .practice-match-column button {font-size:.85rem;padding:.55rem 1.2rem .55rem .45rem}
-#app-root .practice-quiz {grid-template-columns:1fr}
+/* The same two touch rows stay in place through setup, answer, and auto-advance. */
+#app-root .practice-quiz {grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(4.45rem,auto)}
+#app-root .practice-quiz > [data-action="quiz-pick"] {padding-inline:.6rem}
+#app-root .practice-quiz-panel .practice-heading {min-block-size:2.6rem}
+
+/* The top layer keeps the quiz sharp, even when the app chrome is animating. */
+html:has(.android-quiz-focus[open]) {overflow:hidden}
+.android-quiz-focus {
+  position:fixed; inset:0; margin:auto; padding:0; border:0;
+  inline-size:min(42rem,calc(100% - 20px)); block-size:fit-content;
+  max-inline-size:none; max-block-size:calc(100dvh - 20px); background:transparent; color:inherit;
+  overflow:auto; scrollbar-width:none; overscroll-behavior:contain;
+}
+.android-quiz-focus::backdrop {
+  background:rgb(15 23 42 / 44%); backdrop-filter:blur(9px);
+}
+@media (prefers-reduced-motion:no-preference) {
+  .android-quiz-focus::backdrop {animation:android-quiz-veil-in .2s ease-out}
+  @keyframes android-quiz-veil-in {from {opacity:0}}
+  .android-quiz-focus[data-quiz-closing] {
+    pointer-events:none; animation:android-quiz-dismiss .48s ease-out both;
+  }
+  .android-quiz-focus[data-quiz-closing]::backdrop {
+    animation:android-quiz-veil-out .48s cubic-bezier(.22,.65,.28,1) both;
+  }
+  @keyframes android-quiz-dismiss {
+    0% {opacity:1}
+    70%,100% {opacity:0}
+  }
+  @keyframes android-quiz-veil-out {
+    from {opacity:1;backdrop-filter:blur(9px)}
+    to {opacity:0;backdrop-filter:blur(0)}
+  }
+}
+#app-root .android-quiz-focus .practice-quiz-panel {
+  width:100%;
+}
+#app-root .android-quiz-focus .practice-heading {grid-template-columns:minmax(0,1fr);min-block-size:2rem}
+.android-quiz-focus .practice-quiz-score {
+  grid-template-columns:minmax(0,1fr) minmax(0,1.12fr) minmax(0,.92fr) minmax(0,1.28fr);
+  gap:clamp(3px,1vw,7px); font-size:clamp(.71rem,3.5vw,.94rem); font-weight:750; white-space:normal;
+}
+.android-quiz-focus .practice-quiz-score > span {
+  display:grid; place-items:center; min-inline-size:0; min-block-size:2rem; padding:.18rem .16rem;
+  text-align:center; overflow-wrap:anywhere;
+}
+.android-quiz-leave {
+  display:block; margin:12px auto 0; min-block-size:44px; padding:.45rem 1.3rem;
+  border:1px solid #ffffff80; border-radius:999px; background:#172740db; color:#fff;
+  font-size:.92rem; font-weight:750; text-align:center;
+}
+.android-quiz-leave:active {background:#0f172a}
 #app-root .practice-options kbd {display:none}
 #app-root .practice-input input,#vocab-search-input {min-width:0;font-size:16px}
 #app-root .card-stage {height:clamp(15rem,36dvh,21rem)}
